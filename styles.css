@@ -290,6 +290,15 @@ button.stage:hover { transform: translateY(-2px); }
 .lesson-trap { margin: 0; padding: .75rem 1rem; border-radius: var(--r-inner); background: #FFF4E5; color: #7A4A00; }
 .lesson-trap .a-label { color: inherit; }
 
+/* Past sets: review or solve again. */
+.past { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.past li { display: grid; grid-template-columns: minmax(9rem, 1fr) 7rem minmax(0, 1.4fr) auto; gap: .5rem 1rem; align-items: center;
+  padding: .7rem .9rem; border-radius: var(--r-inner); background: var(--glass-strong); border: 1.5px solid var(--edge); }
+.past-when { display: grid; }
+.past-score .num { font-size: 1.3rem; }
+.past button { min-height: 2.4rem; padding: .4rem .9rem; font-size: .85rem; }
+footer button.quiet { min-height: 0; padding: .1rem .4rem; font-size: inherit; color: var(--coral); }
+
 /* Every place on the trip. */
 .places { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
 .place-group { background: var(--glass); border: 1.5px solid var(--edge); border-radius: var(--r-card); padding: 1.1rem 1.2rem; box-shadow: var(--shadow); }
@@ -517,6 +526,8 @@ input[type=file] { display: none; }
 @media (max-width: 860px) {
   .network, .skills, .places, .part-scores, .lesson-cols { grid-template-columns: 1fr; }
   .pace-rows li { grid-template-columns: minmax(0, 1fr) 3.5rem; }
+  .past li { grid-template-columns: minmax(0, 1fr) auto; }
+  .past li > .note, .past li > .row { grid-column: 1 / -1; }
   .pace-rows .pace-bar, .pace-rows .pace-right { grid-column: 1 / -1; }
 }
 @media (max-width: 720px) {

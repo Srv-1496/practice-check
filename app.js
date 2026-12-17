@@ -81,6 +81,7 @@ let notice = "";
 let reveal = localStorage.getItem("aptitude.reveal") === "end" ? "end" : "each"; // practice: answers after each question or at the end
 let allTopics = false;
 let showLooks = false;
+let reviewing = null; // the past set open on the review screen
 let learnTopic = localStorage.getItem("aptitude.learn") || "percentages";
 let paceMark = 0; // how many 30-second marks the current question has passed, so each one blinks once
 // Target seconds per question for a topic, from its lesson; the baseline pace if a lesson is missing.
@@ -128,6 +129,8 @@ function ask(message, yes, no, onYes) {
 }
 
 function render() {
+  const who = document.getElementById("who");
+  if (who && online()) who.innerHTML = `as <b>${(localStorage.getItem("aptitude.name") || "").replace(/[<>&"]/g, "")}</b> · <button class="quiet" data-act="rename">Not you?</button>`;
   paceMark = set && !set.done ? Math.floor(elapsed() / 30) : 0;
   document.querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.lang === lang));
   document.body.dataset.lang = lang;
@@ -144,6 +147,7 @@ function render() {
   else if (screen === "results" && loadHistory()[viewing]) body = resultsScreen(loadHistory()[viewing]);
   else if (screen === "dashboard") body = dashboardScreen();
   else if (screen === "learn") body = learnScreen();
+  else if (screen === "review" && reviewing) body = reviewScreen(reviewing);
   else body = homeScreen();
   app.innerHTML = (notice ? `<p class="panel notice" role="status">${notice}</p>` : "") + body;
   // On a phone, table rows become cards; each cell shows its column name from this label.
@@ -1225,6 +1229,57 @@ function reviewItem(q, given, label) {
   </li>`;
 }
 
+// ---------- Past sets: review and solve again ----------
+
+// Every practice set and assessment she has answered, newest first.
+function pastSets() {
+  const sets = {};
+  for (const a of loadPractice()) (sets[a.set] ||= []).push(a);
+  return Object.entries(sets).map(([id, list]) => ({
+    id, list, date: list[0].date, assess: id.startsWith("assess-"),
+    right: list.filter((a) => a.correct).length, secs: list.map((a) => a.seconds),
+  })).sort((a, b) => b.date.localeCompare(a.date));
+}
+
+function pastSetsBlock() {
+  const sets = pastSets();
+  if (!sets.length) return `<p class="muted">Finished sets appear here, ready to review or solve again.</p>`;
+  return `<ul class="past">${sets.map((x) => `<li>
+    <span class="past-when"><b>${x.assess ? "Assessment" : "Practice"}</b><span class="note muted">${dateText(x.date)}</span></span>
+    <span class="past-score"><b class="num">${x.right}/${x.list.length}</b> right</span>
+    <span class="note muted">${[...new Set(x.list.map((a) => TOPIC[a.topic]?.en))].slice(0, 3).join(", ")}</span>
+    <span class="row"><button data-act="review" data-set="${x.id}">Review</button><button class="primary" data-act="redo" data-set="${x.id}">Solve again</button></span>
+  </li>`).join("")}</ul>`;
+}
+
+// A past set with her answers from that time, each question with the right answer and the working.
+function reviewScreen(id) {
+  const x = pastSets().find((p) => p.id === id);
+  if (!x) return `<p class="panel">That set is no longer saved.</p>`;
+  const items = x.list.filter((a) => QUESTION.get(a.id)).map((a) => ({ q: QUESTION.get(a.id), given: { choice: a.choice, seconds: a.seconds } }));
+  return `<h2>${x.assess ? "Assessment" : "Practice set"} · ${dateText(x.date)}<span class="hi" lang="hi">Pichhla set</span></h2>
+    <div class="row gap-top"><button class="primary" data-act="redo" data-set="${x.id}">${ui("Solve these again", "Dobara karein")}</button>
+      <button data-act="dashboard">${ui("Back to dashboard", "Wapas")}</button></div>
+    <section class="gap-top">
+      <ol class="scorecard">${items.map((it, i) => `<li><a href="#a${i + 1}" class="${it.given.choice === it.q.answer ? "ok" : "miss"}">${i + 1}</a></li>`).join("")}</ol>
+      <p class="muted note">${x.right} of ${items.length} right then. Solving again saves as a new set, so you can compare.</p>
+      <ol class="answers">${items.map((it, i) => answerCard(it.q, it.given, i + 1, it.q.passage && items[i - 1]?.q.passage !== it.q.passage)).join("")}</ol>
+    </section>`;
+}
+
+// The same questions again, in the same order, as a fresh set.
+function redoSet(id) {
+  const old = pastSets().find((p) => p.id === id);
+  if (!old) return;
+  const ids = old.list.map((a) => a.id).filter((q) => QUESTION.has(q));
+  set = { id: new Date().toISOString(), focus: "suggested", reveal, ids, idx: 0, answers: {}, picked: null, spent: 0, shownAt: Date.now(),
+    done: false, repairs: ids.filter((q) => fixIt().open.includes(q)), redo: true };
+  saveSet();
+  render();
+  scrollTo(0, 0);
+  document.getElementById("question").focus();
+}
+
 // ---------- Screens: learn ----------
 
 // One short lesson per topic, picked from chips grouped by part; the button practises just that topic.
@@ -1281,6 +1336,7 @@ function dashboardScreen() {
         : `<p>No topic has ${ENOUGH} answers yet. A few practice sets will fill this in.</p>`}
       ${untried.length ? `<p class="note"><b>Not tried yet:</b> ${untried.map((t) => t.en).join(", ")}.</p>` : ""}
     </section>
+    <section><h3>${ui("Your past sets", "Pichhle sets")}</h3>${pastSetsBlock()}</section>
     ${assessments().length ? `<section><h3>Assessments</h3><div class="table-scroll"><table class="stack">
       <thead><tr><th>Date</th>${SECTIONS.map((sec) => `<th class="num">${sec.en}</th>`).join("")}<th class="num">Total</th></tr></thead>
       <tbody>${assessments().reverse().map((a) => `<tr><td>${dateText(a.date)}</td>${a.parts.map(([r, n]) => `<td class="num">${r}/${n}</td>`).join("")}<td class="num">${a.right}/${a.n}</td></tr>`).join("")}</tbody>
@@ -1574,6 +1630,17 @@ document.addEventListener("click", (e) => {
       break;
     case "learn-practise": startPractice(`topic:${learnTopic}`); break;
     case "view": viewing = i; goTo("results"); break;
+    case "review": dropSet(); reviewing = b.dataset.set; goTo("review"); break;
+    case "redo": dropSet(); redoSet(b.dataset.set); break;
+    case "rename":
+      // This browser's answers belong to the current name, so switching starts clean; they stay saved in the Sheet under the old name.
+      ask(`Switch to a different name? This browser's copy is cleared. Everything already saved stays in the sheet under <b>${localStorage.getItem("aptitude.name")}</b>.
+        <span class="hi" lang="hi">Naam badalne par is browser ka data hat jaayega, sheet mein purane naam se save rahega.</span>`,
+        ui("Yes, switch", "Haan"), ui("Keep this name", "Rehne dein"), () => {
+          Object.keys(localStorage).filter((k) => k.startsWith("aptitude.")).forEach((k) => localStorage.removeItem(k));
+          location.reload();
+        });
+      break;
     case "topics": allTopics = !allTopics; render(); break;
     case "csv": download("practice-check-answers.csv", "text/csv", answersCsv()); break;
     case "backup":

@@ -235,40 +235,40 @@ const byNeed = (a, b) => a.right / a.n - b.right / b.n || (b.median ?? 0) - (a.m
 // ---------- Game: journey, medals, weekly goal, fix-it stops ----------
 // Everything here is worked out from the saved answers, so it syncs and restores with them.
 
-// A world trip: each finished set moves her one stop. Scotland and the UK first, then Europe, the Middle East and
-// South-East Asia. Stops 10, 20 and 30 are milestones. Each stop lists what she could do there.
+// A world trip from home: Bangalore and India first, then South-East Asia, then further abroad, ending in Scotland.
+// Each finished set moves her one stop. Stops 10, 20 and 30 are milestones. Each stop lists what she could do there.
 const ROUTE = [
-  ["Edinburgh", "Scotland", [["Culture", "Walk the Royal Mile up to the castle"], ["Photos", "Sunset from Calton Hill"]]],
-  ["Glenfinnan", "Scotland", [["Adventure", "Ride the Jacobite steam train over the viaduct"], ["Photos", "The viaduct from the hill trail"]]],
-  ["Isle of Skye", "Scotland", [["Nature", "Walk to the Fairy Pools waterfalls"], ["Photos", "The Old Man of Storr rocks"]]],
-  ["Loch Ness", "Scotland", [["Adventure", "Boat cruise on the loch"], ["Culture", "Urquhart Castle ruins"]]],
-  ["London", "United Kingdom", [["Photos", "Big Ben and Tower Bridge"], ["Adventure", "A turn on the London Eye"]]],
-  ["The Cotswolds", "United Kingdom", [["Nature", "Stroll honey-stone villages"], ["Food", "Cream tea in a village café"]]],
-  ["Paris", "France", [["Photos", "The Eiffel Tower lit up at night"], ["Food", "Croissants at a street café"]]],
-  ["Interlaken", "Switzerland", [["Adventure", "Cable car up into the snow"], ["Nature", "Turquoise lakes"]]],
-  ["Venice", "Italy", [["Adventure", "A gondola ride on the canals"], ["Photos", "Rialto Bridge"]]],
-  ["Rome", "Italy", [["Culture", "Inside the Colosseum"], ["Food", "Gelato by the Trevi Fountain"]]],
-  ["Santorini", "Greece", [["Photos", "Sunset over white houses in Oia"], ["Beach", "Black-sand beaches"]]],
-  ["Istanbul", "Türkiye", [["Adventure", "Ferry on the Bosphorus"], ["Shopping", "The Grand Bazaar"]]],
-  ["Cappadocia", "Türkiye", [["Adventure", "Hot-air balloon at sunrise"], ["Photos", "Fairy-chimney valleys"]]],
-  ["Dubai", "UAE", [["Photos", "The view from the Burj Khalifa"], ["Adventure", "Desert safari on the dunes"]]],
-  ["Maldives", "Maldives", [["Beach", "A water villa over the lagoon"], ["Nature", "Snorkel with reef fish"]]],
-  ["Ella", "Sri Lanka", [["Photos", "Trains on the Nine Arch Bridge"], ["Nature", "Tea hills"]]],
-  ["Phuket", "Thailand", [["Beach", "Island-hop to Phi Phi"], ["Photos", "Big Buddha viewpoint"]]],
-  ["Bangkok", "Thailand", [["Culture", "The Grand Palace"], ["Food", "Street food and a floating market"]]],
-  ["Chiang Mai", "Thailand", [["Nature", "An ethical elephant sanctuary"], ["Shopping", "The night bazaar"]]],
-  ["Krabi", "Thailand", [["Beach", "Railay beach under the cliffs"], ["Adventure", "Kayak through the mangroves"]]],
-  ["Singapore", "Singapore", [["Photos", "Gardens by the Bay light show"], ["Food", "Hawker-centre dinner"]]],
-  ["Ubud", "Bali", [["Photos", "Swing over the Tegallalang rice terraces"], ["Culture", "Temples and the monkey forest"]]],
-  ["Nusa Penida", "Bali", [["Beach", "Kelingking beach viewpoint"], ["Nature", "Snorkel with manta rays"]]],
-  ["Uluwatu", "Bali", [["Culture", "Kecak fire dance at the cliff temple"], ["Beach", "Sunset at a cliff beach"]]],
-  ["Ha Long Bay", "Vietnam", [["Adventure", "Overnight cruise between limestone islands"], ["Nature", "Kayak into sea caves"]]],
-  ["Hoi An", "Vietnam", [["Photos", "Lantern-lit old town at night"], ["Shopping", "A dress from a tailor"]]],
-  ["Kyoto", "Japan", [["Photos", "The red gates of Fushimi Inari"], ["Culture", "Tea ceremony"]]],
-  ["Tokyo", "Japan", [["Adventure", "Cross Shibuya Crossing"], ["Photos", "Mount Fuji on a clear day"]]],
-  ["Seoul", "South Korea", [["Photos", "Gyeongbokgung palace in a hanbok"], ["Food", "Korean street snacks"]]],
-  ["Sydney", "Australia", [["Photos", "The Opera House from the harbour"], ["Beach", "Bondi Beach"]]],
-].map(([place, country, todo]) => ({ place, country, todo }));
+  ["Bangalore", "India", "India", [["Nature", "Morning walk in Cubbon Park"], ["Food", "Café hopping on Church Street"]]],
+  ["Mysore", "India", "India", [["Photos", "Mysore Palace lit up at night"], ["Food", "Mysore pak and masala dosa"]]],
+  ["Coorg", "India", "India", [["Nature", "Walk through a coffee estate"], ["Photos", "Abbey Falls"]]],
+  ["Goa", "India", "India", [["Beach", "Palolem beach at sunset"], ["Photos", "The colourful lanes of Fontainhas"]]],
+  ["Udaipur", "India", "India", [["Adventure", "Boat ride on Lake Pichola"], ["Culture", "The City Palace"]]],
+  ["Jaipur", "India", "India", [["Photos", "Hawa Mahal from the café opposite"], ["Culture", "Amber Fort"]]],
+  ["Rishikesh", "India", "India", [["Culture", "Evening Ganga aarti"], ["Adventure", "River rafting"]]],
+  ["Ladakh", "India", "India", [["Photos", "The changing blues of Pangong Lake"], ["Adventure", "A ride over the mountain passes"]]],
+  ["Ella", "Sri Lanka", "Asia", [["Photos", "Trains on the Nine Arch Bridge"], ["Nature", "Tea hills"]]],
+  ["Maldives", "Maldives", "Asia", [["Beach", "A water villa over the lagoon"], ["Nature", "Snorkel with reef fish"]]],
+  ["Bangkok", "Thailand", "Asia", [["Culture", "The Grand Palace"], ["Food", "Street food and a floating market"]]],
+  ["Chiang Mai", "Thailand", "Asia", [["Nature", "An ethical elephant sanctuary"], ["Shopping", "The night bazaar"]]],
+  ["Phuket", "Thailand", "Asia", [["Beach", "Island-hop to Phi Phi"], ["Photos", "Big Buddha viewpoint"]]],
+  ["Krabi", "Thailand", "Asia", [["Beach", "Railay beach under the cliffs"], ["Adventure", "Kayak through the mangroves"]]],
+  ["Ha Long Bay", "Vietnam", "Asia", [["Adventure", "Overnight cruise between limestone islands"], ["Nature", "Kayak into sea caves"]]],
+  ["Hoi An", "Vietnam", "Asia", [["Photos", "Lantern-lit old town at night"], ["Shopping", "A dress from a tailor"]]],
+  ["Singapore", "Singapore", "Asia", [["Photos", "Gardens by the Bay light show"], ["Food", "Hawker-centre dinner"]]],
+  ["Ubud", "Bali", "Asia", [["Photos", "Swing over the Tegallalang rice terraces"], ["Culture", "Temples and the monkey forest"]]],
+  ["Nusa Penida", "Bali", "Asia", [["Beach", "Kelingking beach viewpoint"], ["Nature", "Snorkel with manta rays"]]],
+  ["Uluwatu", "Bali", "Asia", [["Culture", "Kecak fire dance at the cliff temple"], ["Beach", "Sunset at a cliff beach"]]],
+  ["Kyoto", "Japan", "Abroad", [["Photos", "The red gates of Fushimi Inari"], ["Culture", "Tea ceremony"]]],
+  ["Tokyo", "Japan", "Abroad", [["Adventure", "Cross Shibuya Crossing"], ["Photos", "Mount Fuji on a clear day"]]],
+  ["Dubai", "UAE", "Abroad", [["Photos", "The view from the Burj Khalifa"], ["Adventure", "Desert safari on the dunes"]]],
+  ["Cappadocia", "Türkiye", "Abroad", [["Adventure", "Hot-air balloon at sunrise"], ["Photos", "Fairy-chimney valleys"]]],
+  ["Santorini", "Greece", "Abroad", [["Photos", "Sunset over white houses in Oia"], ["Beach", "Black-sand beaches"]]],
+  ["Rome", "Italy", "Abroad", [["Culture", "Inside the Colosseum"], ["Food", "Gelato by the Trevi Fountain"]]],
+  ["Paris", "France", "Abroad", [["Photos", "The Eiffel Tower lit up at night"], ["Food", "Croissants at a street café"]]],
+  ["London", "United Kingdom", "Abroad", [["Photos", "Big Ben and Tower Bridge"], ["Adventure", "A turn on the London Eye"]]],
+  ["Isle of Skye", "Scotland", "Abroad", [["Nature", "Walk to the Fairy Pools waterfalls"], ["Photos", "The Old Man of Storr rocks"]]],
+  ["Edinburgh", "Scotland", "Abroad", [["Culture", "Walk the Royal Mile up to the castle"], ["Photos", "Sunset from Calton Hill"]]],
+].map(([place, country, region, todo]) => ({ place, country, region, todo }));
 const FULL_SET = 5;   // a set counts as a stop once 5 of its questions are answered, so a set cut short still counts
 const WEEK_GOAL = 5;  // days a week; missing the other two never resets anything
 
@@ -336,12 +336,38 @@ function journeySvg(cols) {
     travelled += py === y ? ` L${x} ${y}` : ` C${px + (px > w / 2 ? 60 : -60)} ${py} ${x + (x > w / 2 ? 60 : -60)} ${y} ${x} ${y}`;
   });
   const label = (i) => i === at || i === 0 || (i + 1) % 10 === 0;
+  const [hx, hy] = pos[at], [px, py] = pos[Math.max(at - 1, 0)];
   return `<svg class="route route-${cols}" viewBox="0 0 ${w} ${h}" role="img" aria-label="World trip: stop ${at + 1} of ${ROUTE.length}, ${ROUTE[at].place}${lap > 1 ? `, lap ${lap}` : ""}">
     <path class="track" d="${path}"/><path class="travelled" d="${travelled}"/>
     ${pos.map(([x, y], i) => `<g class="halt ${i < at ? "passed" : i === at ? "here" : ""} ${(i + 1) % 10 === 0 ? "milestone" : ""}">
       ${(i + 1) % 10 === 0 ? `<rect x="${x - 11}" y="${y - 11}" width="22" height="22" rx="5"/>` : `<circle cx="${x}" cy="${y}" r="${i === at ? 13 : 8}"/>`}
       ${label(i) ? `<text x="${x}" y="${y + (i === at ? 36 : 30)}" text-anchor="middle">${ROUTE[i].place}</text>` : ""}</g>`).join("")}
+    <g transform="translate(${hx} ${hy - 16}) scale(1.35)"><g class="traveller" style="--dx: ${px - hx}px; --dy: ${py - hy}px">${TRAVELLER}</g></g>
   </svg>`;
+}
+
+// Her character: a traveller with a ponytail and a backpack, standing on the stop (feet at 0,0).
+const TRAVELLER = `<title>You</title>
+  <ellipse class="t-shadow" cx="0" cy="13" rx="11" ry="3"/>
+  <rect class="t-pack" x="-13" y="-34" width="10" height="16" rx="4"/>
+  <path class="t-leg" d="M-4 -6 L-5 10 M4 -6 L5 10"/>
+  <path class="t-arm" d="M7 -25 C12 -19 13 -14 12 -9 M-7 -25 C-11 -20 -12 -15 -11 -10"/>
+  <path class="t-body" d="M-8 -6 C-8 -22 -7 -30 0 -30 C7 -30 8 -22 8 -6 Z"/>
+  <path class="t-strap" d="M-6 -29 L-3 -12"/>
+  <circle class="t-face" cx="0" cy="-40" r="9"/>
+  <path class="t-hair" d="M-9 -41 C-9 -53 9 -53 9 -41 C6 -47 -2 -48 -9 -41 Z M8 -45 C15 -44 16 -34 11 -29 C12 -35 11 -40 8 -42 Z"/>`;
+
+// Every place on the trip, grouped by region, marked visited, here, or still to come.
+function placesList() {
+  const { at, lap } = journey();
+  const groups = [["India", "India first"], ["Asia", "Across Asia"], ["Abroad", "Further abroad"]];
+  return `<div class="places">${groups.map(([region, title]) => `<div class="place-group"><h3>${title}</h3><ol>
+    ${ROUTE.map((p, i) => ({ p, i })).filter((x) => x.p.region === region).map(({ p, i }) => {
+      const state = lap > 1 || i < at ? "been" : i === at ? "here" : i === at + 1 ? "next" : "later";
+      return `<li class="${state}"><span class="pin">${i + 1}</span><span><b>${p.place}</b> <span class="muted">${p.country}</span>
+        <span class="todo-line">${p.todo.map(([tag, what]) => `${tag}: ${what}`).join(" · ")}</span></span>
+        <em>${{ been: "visited", here: "you are here", next: "next", later: "" }[state]}</em></li>`;
+    }).join("")}</ol></div>`).join("")}</div>`;
 }
 
 // What she could do at a stop, as small tagged chips.
@@ -363,8 +389,8 @@ function journeyBlock() {
         ${toGo > 1 ? `${toGo} sets to ${ROUTE[nextMilestone - 1].place}.` : ""}<span lang="hi"> Har poora set ek nayi jagah.</span></p>
     </div>
     ${journeySvg(10)}${journeySvg(5)}
-    <p class="muted note">${done ? `${done} set${done === 1 ? "" : "s"} done.` : "Finish a set to start the trip in Edinburgh."}
-      ${at === ROUTE.length - 1 ? `Sydney! The next set starts lap ${lap + 1}.` : ""}</p>
+    <p class="muted note">${done ? `${done} set${done === 1 ? "" : "s"} done.` : "Finish a set to set off from Bangalore."}
+      ${at === ROUTE.length - 1 ? `Edinburgh! The next set starts lap ${lap + 1} from Bangalore.` : ""}</p>
   </div>`;
 }
 
@@ -920,6 +946,7 @@ function dashboardScreen() {
   return `
     <h2>Dashboard</h2>
     ${characterCard(true)}
+    <section>${journeyBlock()}<h3 class="gap-top">${ui("Places on the trip", "Safar ki jagahen")}</h3>${placesList()}</section>
     <p class="lead">Every baseline check and practice answer saved in this browser. Baseline questions left blank count as not right and are left out of the time figures.</p>
     ${rows.length ? `
     <dl class="kpis">

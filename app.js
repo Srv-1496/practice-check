@@ -235,10 +235,40 @@ const byNeed = (a, b) => a.right / a.n - b.right / b.n || (b.median ?? 0) - (a.m
 // ---------- Game: journey, medals, weekly goal, fix-it stops ----------
 // Everything here is worked out from the saved answers, so it syncs and restores with them.
 
-// A Delhi to Kanyakumari yatra: each finished practice set moves her one stop. Stops 10, 20 and 30 are milestones.
-const ROUTE = ["Delhi", "Mathura", "Agra", "Gwalior", "Jhansi", "Bina", "Bhopal", "Itarsi", "Nagpur", "Wardha",
-  "Chandrapur", "Balharshah", "Ramagundam", "Warangal", "Vijayawada", "Ongole", "Nellore", "Chennai", "Katpadi", "Salem",
-  "Erode", "Coimbatore", "Palakkad", "Thrissur", "Ernakulam", "Kottayam", "Kollam", "Thiruvananthapuram", "Nagercoil", "Kanyakumari"];
+// A world trip: each finished set moves her one stop. Scotland and the UK first, then Europe, the Middle East and
+// South-East Asia. Stops 10, 20 and 30 are milestones. Each stop lists what she could do there.
+const ROUTE = [
+  ["Edinburgh", "Scotland", [["Culture", "Walk the Royal Mile up to the castle"], ["Photos", "Sunset from Calton Hill"]]],
+  ["Glenfinnan", "Scotland", [["Adventure", "Ride the Jacobite steam train over the viaduct"], ["Photos", "The viaduct from the hill trail"]]],
+  ["Isle of Skye", "Scotland", [["Nature", "Walk to the Fairy Pools waterfalls"], ["Photos", "The Old Man of Storr rocks"]]],
+  ["Loch Ness", "Scotland", [["Adventure", "Boat cruise on the loch"], ["Culture", "Urquhart Castle ruins"]]],
+  ["London", "United Kingdom", [["Photos", "Big Ben and Tower Bridge"], ["Adventure", "A turn on the London Eye"]]],
+  ["The Cotswolds", "United Kingdom", [["Nature", "Stroll honey-stone villages"], ["Food", "Cream tea in a village café"]]],
+  ["Paris", "France", [["Photos", "The Eiffel Tower lit up at night"], ["Food", "Croissants at a street café"]]],
+  ["Interlaken", "Switzerland", [["Adventure", "Cable car up into the snow"], ["Nature", "Turquoise lakes"]]],
+  ["Venice", "Italy", [["Adventure", "A gondola ride on the canals"], ["Photos", "Rialto Bridge"]]],
+  ["Rome", "Italy", [["Culture", "Inside the Colosseum"], ["Food", "Gelato by the Trevi Fountain"]]],
+  ["Santorini", "Greece", [["Photos", "Sunset over white houses in Oia"], ["Beach", "Black-sand beaches"]]],
+  ["Istanbul", "Türkiye", [["Adventure", "Ferry on the Bosphorus"], ["Shopping", "The Grand Bazaar"]]],
+  ["Cappadocia", "Türkiye", [["Adventure", "Hot-air balloon at sunrise"], ["Photos", "Fairy-chimney valleys"]]],
+  ["Dubai", "UAE", [["Photos", "The view from the Burj Khalifa"], ["Adventure", "Desert safari on the dunes"]]],
+  ["Maldives", "Maldives", [["Beach", "A water villa over the lagoon"], ["Nature", "Snorkel with reef fish"]]],
+  ["Ella", "Sri Lanka", [["Photos", "Trains on the Nine Arch Bridge"], ["Nature", "Tea hills"]]],
+  ["Phuket", "Thailand", [["Beach", "Island-hop to Phi Phi"], ["Photos", "Big Buddha viewpoint"]]],
+  ["Bangkok", "Thailand", [["Culture", "The Grand Palace"], ["Food", "Street food and a floating market"]]],
+  ["Chiang Mai", "Thailand", [["Nature", "An ethical elephant sanctuary"], ["Shopping", "The night bazaar"]]],
+  ["Krabi", "Thailand", [["Beach", "Railay beach under the cliffs"], ["Adventure", "Kayak through the mangroves"]]],
+  ["Singapore", "Singapore", [["Photos", "Gardens by the Bay light show"], ["Food", "Hawker-centre dinner"]]],
+  ["Ubud", "Bali", [["Photos", "Swing over the Tegallalang rice terraces"], ["Culture", "Temples and the monkey forest"]]],
+  ["Nusa Penida", "Bali", [["Beach", "Kelingking beach viewpoint"], ["Nature", "Snorkel with manta rays"]]],
+  ["Uluwatu", "Bali", [["Culture", "Kecak fire dance at the cliff temple"], ["Beach", "Sunset at a cliff beach"]]],
+  ["Ha Long Bay", "Vietnam", [["Adventure", "Overnight cruise between limestone islands"], ["Nature", "Kayak into sea caves"]]],
+  ["Hoi An", "Vietnam", [["Photos", "Lantern-lit old town at night"], ["Shopping", "A dress from a tailor"]]],
+  ["Kyoto", "Japan", [["Photos", "The red gates of Fushimi Inari"], ["Culture", "Tea ceremony"]]],
+  ["Tokyo", "Japan", [["Adventure", "Cross Shibuya Crossing"], ["Photos", "Mount Fuji on a clear day"]]],
+  ["Seoul", "South Korea", [["Photos", "Gyeongbokgung palace in a hanbok"], ["Food", "Korean street snacks"]]],
+  ["Sydney", "Australia", [["Photos", "The Opera House from the harbour"], ["Beach", "Bondi Beach"]]],
+].map(([place, country, todo]) => ({ place, country, todo }));
 const FULL_SET = 5;   // a set counts as a stop once 5 of its questions are answered, so a set cut short still counts
 const WEEK_GOAL = 5;  // days a week; missing the other two never resets anything
 
@@ -306,26 +336,35 @@ function journeySvg(cols) {
     travelled += py === y ? ` L${x} ${y}` : ` C${px + (px > w / 2 ? 60 : -60)} ${py} ${x + (x > w / 2 ? 60 : -60)} ${y} ${x} ${y}`;
   });
   const label = (i) => i === at || i === 0 || (i + 1) % 10 === 0;
-  return `<svg class="route route-${cols}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Yatra: stop ${at + 1} of ${ROUTE.length}, ${ROUTE[at]}${lap > 1 ? `, lap ${lap}` : ""}">
+  return `<svg class="route route-${cols}" viewBox="0 0 ${w} ${h}" role="img" aria-label="World trip: stop ${at + 1} of ${ROUTE.length}, ${ROUTE[at].place}${lap > 1 ? `, lap ${lap}` : ""}">
     <path class="track" d="${path}"/><path class="travelled" d="${travelled}"/>
     ${pos.map(([x, y], i) => `<g class="halt ${i < at ? "passed" : i === at ? "here" : ""} ${(i + 1) % 10 === 0 ? "milestone" : ""}">
       ${(i + 1) % 10 === 0 ? `<rect x="${x - 11}" y="${y - 11}" width="22" height="22" rx="5"/>` : `<circle cx="${x}" cy="${y}" r="${i === at ? 13 : 8}"/>`}
-      ${label(i) ? `<text x="${x}" y="${y + (i === at ? 36 : 30)}" text-anchor="middle">${ROUTE[i]}</text>` : ""}</g>`).join("")}
+      ${label(i) ? `<text x="${x}" y="${y + (i === at ? 36 : 30)}" text-anchor="middle">${ROUTE[i].place}</text>` : ""}</g>`).join("")}
   </svg>`;
 }
 
+// What she could do at a stop, as small tagged chips.
+const todoList = (stop) => `<ul class="todo">${stop.todo.map(([tag, what]) => `<li><span class="todo-tag">${tag}</span>${what}</li>`).join("")}</ul>`;
+
 function journeyBlock() {
   const { at, lap, done } = journey();
+  const stop = ROUTE[at], next = ROUTE[(at + 1) % ROUTE.length];
   const nextMilestone = Math.min(Math.ceil((at + 1) / 10) * 10, ROUTE.length);
   const toGo = nextMilestone - 1 - at;
   return `<div class="journey panel">
     <div class="row spread journey-head">
-      <h3>${ui("Your yatra", "Aapki yatra")}</h3>
-      <p class="journey-at"><span class="num">${at + 1}</span>/${ROUTE.length} · <b>${ROUTE[at]}</b>${lap > 1 ? ` · lap ${lap}` : ""}</p>
+      <h3>${ui("Your world trip", "Duniya ki sair")}</h3>
+      <p class="journey-at"><span class="num">${at + 1}</span>/${ROUTE.length}${lap > 1 ? ` · lap ${lap}` : ""}</p>
+    </div>
+    <div class="here-now">
+      <div><p class="place">${stop.place}<span>${stop.country}</span></p>${todoList(stop)}</div>
+      <p class="next-place muted note">Next set takes you to <b>${next.place}</b>, ${next.country}.
+        ${toGo > 1 ? `${toGo} sets to ${ROUTE[nextMilestone - 1].place}.` : ""}<span lang="hi"> Har poora set ek nayi jagah.</span></p>
     </div>
     ${journeySvg(10)}${journeySvg(5)}
-    <p class="muted note">${done ? `${done} set${done === 1 ? "" : "s"} done.` : "Finish a set to leave Delhi."} ${toGo > 0 ? `${toGo} more to reach ${ROUTE[nextMilestone - 1]}.` : at === ROUTE.length - 1 ? "Kanyakumari! The next set starts lap " + (lap + 1) + "." : `Next set: ${ROUTE[at + 1]}.`}
-      <span lang="hi">Har poora set ek station aage.</span></p>
+    <p class="muted note">${done ? `${done} set${done === 1 ? "" : "s"} done.` : "Finish a set to start the trip in Edinburgh."}
+      ${at === ROUTE.length - 1 ? `Sydney! The next set starts lap ${lap + 1}.` : ""}</p>
   </div>`;
 }
 
@@ -711,7 +750,8 @@ function arrival(items, right) {
   const counted = Object.keys(set.answers).length >= FULL_SET;
   const fixed = (set.repairs || []).filter((id) => set.answers[id]?.choice === QUESTION.get(id).answer).length;
   return `<div class="arrival panel">
-    <p class="arrive-line">${counted ? `Arrived at <b>${ROUTE[at]}</b>` : "Answer 5 or more to move a stop"}<span class="hi" lang="hi">${counted ? `${ROUTE[at]} pahunch gayi` : "5 ya zyada jawab = ek station"}</span></p>
+    <p class="arrive-line">${counted ? `Welcome to <b>${ROUTE[at].place}</b>, ${ROUTE[at].country}` : "Answer 5 or more to travel one stop"}<span class="hi" lang="hi">${counted ? `${ROUTE[at].place} pahunch gayi` : "5 ya zyada jawab = ek nayi jagah"}</span></p>
+    ${counted ? `<p class="note muted">Things to do here:</p>${todoList(ROUTE[at])}` : ""}
     <p class="arrive-facts"><span><b class="num">${at + 1}</b>/${ROUTE.length} stop${lap > 1 ? `, lap ${lap}` : ""}</span>
       <span><b class="num">${right}</b>/${items.length} right</span>
       ${fixed ? `<span><b class="num">${fixed}</b> fixed</span>` : ""}</p>

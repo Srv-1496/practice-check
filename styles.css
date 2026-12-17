@@ -153,6 +153,14 @@ label.field { display: grid; gap: .35rem; font-size: .85rem; color: var(--muted)
 .journey-at { margin: 0; color: var(--muted); font-size: .93rem; }
 .journey-at .num { font-size: 1.6rem; color: var(--ink); }
 .journey-at b { color: var(--ink); font-weight: 600; }
+.here-now { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 1rem 1.5rem; align-items: end; margin: .9rem 0 .2rem; }
+.place { font-size: 2rem; font-weight: 600; letter-spacing: -.025em; line-height: 1.1; margin: 0 0 .6rem; }
+.place span { display: block; font-size: .9rem; font-weight: 400; letter-spacing: 0; color: var(--muted); margin-top: .2rem; }
+.next-place { margin: 0; }
+.next-place b { color: var(--ink); }
+.todo { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .45rem; }
+.todo li { display: inline-flex; align-items: center; gap: .5rem; padding: .35rem .8rem .35rem .35rem; border-radius: 999px; background: var(--glass-strong); border: 1.5px solid var(--edge); font-size: .86rem; box-shadow: 0 3px 10px rgb(110 80 120 / .08); }
+.todo-tag { font-size: .7rem; font-weight: 600; padding: .18rem .55rem; border-radius: 999px; background: #FBE1D5; color: #8A3A12; }
 .route { display: block; width: 100%; height: auto; margin: .5rem 0 .4rem; overflow: visible; }
 .route-5 { display: none; }
 .route .track { fill: none; stroke: var(--rule-strong); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 1 11; }
@@ -366,6 +374,8 @@ input[type=file] { display: none; }
   .lang button { padding-inline: .5rem; }
   .panel { padding: 1.2rem 1.15rem; border-radius: 24px; }
   .route-10 { display: none; }
+  .here-now { grid-template-columns: 1fr; }
+  .place { font-size: 1.6rem; }
   .route-5 { display: block; }
   .gear { gap: .5rem; }
   .gear-slot { flex-direction: column; text-align: center; gap: .45rem; padding: .8rem .4rem; }

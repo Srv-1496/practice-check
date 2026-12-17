@@ -342,20 +342,55 @@ function journeySvg(cols) {
     ${pos.map(([x, y], i) => `<g class="halt ${i < at ? "passed" : i === at ? "here" : ""} ${(i + 1) % 10 === 0 ? "milestone" : ""}">
       ${(i + 1) % 10 === 0 ? `<rect x="${x - 11}" y="${y - 11}" width="22" height="22" rx="5"/>` : `<circle cx="${x}" cy="${y}" r="${i === at ? 13 : 8}"/>`}
       ${label(i) ? `<text x="${x}" y="${y + (i === at ? 36 : 30)}" text-anchor="middle">${ROUTE[i].place}</text>` : ""}</g>`).join("")}
-    <g transform="translate(${hx} ${hy - 16}) scale(1.35)"><g class="traveller" style="--dx: ${px - hx}px; --dy: ${py - hy}px">${TRAVELLER}</g></g>
+    <g transform="translate(${hx - 22} ${hy - 58})"><g class="traveller" style="--dx: ${px - hx}px; --dy: ${py - hy}px">${pixelSprite(journey().done, 2.2).replace('<svg class="sprite"', '<svg class="sprite" x="0" y="0"')}</g></g>
   </svg>`;
 }
 
-// Her character: a traveller with a ponytail and a backpack, standing on the stop (feet at 0,0).
-const TRAVELLER = `<title>You</title>
-  <ellipse class="t-shadow" cx="0" cy="13" rx="11" ry="3"/>
-  <rect class="t-pack" x="-13" y="-34" width="10" height="16" rx="4"/>
-  <path class="t-leg" d="M-4 -6 L-5 10 M4 -6 L5 10"/>
-  <path class="t-arm" d="M7 -25 C12 -19 13 -14 12 -9 M-7 -25 C-11 -20 -12 -15 -11 -10"/>
-  <path class="t-body" d="M-8 -6 C-8 -22 -7 -30 0 -30 C7 -30 8 -22 8 -6 Z"/>
-  <path class="t-strap" d="M-6 -29 L-3 -12"/>
-  <circle class="t-face" cx="0" cy="-40" r="9"/>
-  <path class="t-hair" d="M-9 -41 C-9 -53 9 -53 9 -41 C6 -47 -2 -48 -9 -41 Z M8 -45 C15 -44 16 -34 11 -29 C12 -35 11 -40 8 -42 Z"/>`;
+// Her character in pixel art: a 20 x 24 grid, one letter per pixel. Gear she unlocks paints over it.
+const SPRITE = [
+  "........HHHH........", "......HHHHHHHH......", ".....HHHHHHHHHH.....", ".....HHSSSSSSHH.....",
+  ".....HSSSSSSSSH.....", ".....HSESSSSESHH....", ".....HSSSSSSSSHHH...", "......SSSMMSSS.HHH..",
+  ".......SSSSSS...HH..", "........SSSS.....H..", "......DDDDDDDD......", ".....DDDDDDDDDD.....",
+  "....SDDDDDDDDDDS....", "....SDDDDDDDDDDS....", "....SdDDDDDDDDdS....", "....SdDDDDDDDDdS....",
+  ".....DDDDDDDDDD.....", "....DDDDDDDDDDDD....", "....dddddddddddd....", "......LL....LL......",
+  "......LL....LL......", "......LL....LL......", ".....OOO....OOO.....", ".....OOO....OOO.....",
+];
+// Each piece: sets needed, name, what it is for, and the pixels it paints ([row, column, letters]; "." keeps what is there).
+// "behind" pieces only fill empty pixels, so the backpack sits behind her.
+const GEAR_UP = [
+  { at: 0, name: "Backpack", why: "everything starts with a bag", behind: true, px: [[10, 3, "B"], [11, 2, "BB"], [12, 2, "BB"], [13, 2, "BB"], [14, 2, "BB"], [15, 3, "B"]] },
+  { at: 2, name: "Sunglasses", why: "for Goa sun", px: [[4, 6, "GGG..GGG"], [5, 6, "GGG..GGG"]] },
+  { at: 4, name: "White sneakers", why: "for long walks in Jaipur", shoes: ["#F4F1EE", "#C9C2CC"] },
+  { at: 6, name: "Camera", why: "for Ladakh's blue lakes", px: [[11, 8, "kk"], [12, 8, "CCCC"], [13, 8, "CccC"]] },
+  { at: 8, name: "Summer dress", why: "for the beaches ahead", dress: ["#F28DB2", "#D2678F"], px: [[14, 8, "f"], [16, 12, "f"], [17, 7, "f"]] },
+  { at: 10, name: "Sun hat", why: "Maldives milestone", px: [[0, 7, "TTTTTT"], [1, 5, "TTTTTTTTTT"], [2, 3, "TTTbbbbbbbbTTT"]] },
+  { at: 12, name: "Selfie stick", why: "for Phi Phi photos", px: [[0, 16, "PP"], [1, 16, "Pp"], [2, 16, "PP"], [3, 16, "K"], [4, 16, "K"], [5, 16, "K"], [6, 16, "K"], [7, 16, "K"], [8, 16, "K"], [9, 16, "K"], [10, 16, "K"], [11, 16, "K"], [12, 15, "SK"]] },
+  { at: 14, name: "Makeup kit", why: "ready for every photo", px: [[7, 9, "RR"], [18, 1, "QQQ"], [19, 1, "QqQ"]] },
+  { at: 17, name: "iPhone", why: "maps, tickets and reels", px: [[12, 2, "PP"], [13, 2, "Pp"], [14, 2, "Pp"], [15, 2, "PP"]] },
+  { at: 20, name: "Suitcase", why: "Bali milestone: the long trips start", px: [[15, 18, "U"], [16, 17, "UUU"], [17, 17, "UVU"], [18, 17, "UUU"], [19, 17, "UVU"], [20, 17, "UUU"], [21, 17, "UUU"], [22, 17, "w.w"]] },
+  { at: 23, name: "Designer bag", why: "Dubai shopping", px: [[13, 15, "Y"], [14, 15, "YY"], [15, 15, "YY"]] },
+  { at: 26, name: "Winter coat and scarf", why: "Europe gets cold", dress: ["#C89B6D", "#9F7650"], px: [[10, 6, "rrrrrrrr"], [11, 7, "r"]] },
+  { at: 30, name: "Globetrotter crown", why: "the whole trip, done", px: [[0, 6, "Z.ZZ.Z"]] },
+];
+const PIXEL = { H: "#2E2228", S: "#D9A07A", E: "#1A1418", M: "#B5524F", L: "#C98E68", B: "#8B78DD", G: "#1E1A22", g: "#1E1A22",
+  C: "#2B2B33", c: "#9FC3DA", k: "#2B2B33", f: "#FFF3A8", T: "#E9C77B", b: "#E8673F", P: "#1E1E24", p: "#8FD3FF", K: "#9A93A0",
+  R: "#D9536E", Q: "#F39AB6", q: "#FFFFFF", U: "#8B78DD", V: "#6B59BD", w: "#26212B", Y: "#C99A3E", r: "#D9536E", Z: "#F2C230" };
+
+const gearFor = (done) => GEAR_UP.filter((g) => g.at <= done);
+
+function pixelSprite(done, size) {
+  const grid = SPRITE.map((row) => row.split(""));
+  const colours = { ...PIXEL, D: "#E8673F", d: "#C0502F", O: "#7A4A2E" };
+  for (const g of gearFor(done)) {
+    if (g.dress) [colours.D, colours.d] = g.dress;
+    if (g.shoes) colours.O = g.shoes[0];
+    for (const [r, c, letters] of g.px || []) {
+      [...letters].forEach((ch, i) => { if (ch !== "." && (!g.behind || grid[r][c + i] === ".")) grid[r][c + i] = ch; });
+    }
+  }
+  const rects = grid.flatMap((row, y) => row.map((ch, x) => (ch === "." ? "" : `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${colours[ch]}"/>`))).join("");
+  return `<svg class="sprite" viewBox="0 0 20 24" width="${size * 20}" height="${size * 24}" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+}
 
 // Every place on the trip, grouped by region, marked visited, here, or still to come.
 function placesList() {
@@ -448,15 +483,31 @@ function gearRow(c) {
 function characterCard(full) {
   const c = character();
   const unlocked = new Set(c.abilities.map((a) => a.key));
+  const done = setsDone();
+  const owned = gearFor(done), upcoming = GEAR_UP.find((g) => g.at > done);
   return `<div class="hero panel">
+    <div class="hero-top">
+      <div class="stage">${pixelSprite(done, 6)}</div>
+      <div class="hero-side">
     <div class="hero-head">
       <div class="level-ring" style="--p: ${Math.round((c.into / c.step) * 100)}"><span class="num">${c.level}</span><small>level</small></div>
       <div><h3>${c.title}</h3>
         <p class="muted note">${c.into} of ${c.step} XP to level ${c.level + 1} · ${c.abilities.length} of ${TOPICS.length} abilities</p>
         <p class="note muted">XP: 10 a set, 10 to 30 a medal, 15 a week badge, 2 a fix.</p></div>
     </div>
+    <div class="upgrade-next">
+      <p><b>${owned.length}</b> of ${GEAR_UP.length} travel upgrades: ${owned.map((g) => g.name).join(", ")}.</p>
+      ${upcoming ? `<p class="muted note">Next glow-up: <b>${upcoming.name}</b> in ${upcoming.at - done} set${upcoming.at - done === 1 ? "" : "s"} (${upcoming.why}).</p>
+        <div class="meter glow-meter"><i style="width:${Math.round(((done - (owned.at(-1)?.at ?? 0)) / (upcoming.at - (owned.at(-1)?.at ?? 0))) * 100)}%"></i></div>` : `<p class="muted note">Every upgrade unlocked. Globetrotter!</p>`}
+    </div>
+      </div>
+    </div>
     ${gearRow(c)}
-    ${full ? `<h3 class="gap-top">Abilities <span class="ui-hi" lang="hi">Shaktiyan</span></h3>
+    ${full ? `<h3 class="gap-top">Travel upgrades <span class="ui-hi" lang="hi">Naya saamaan</span></h3>
+      <ul class="wardrobe">${GEAR_UP.map((g) => `<li class="${g.at <= done ? "owned" : "locked"}">
+        <span class="w-thumb">${g.at <= done ? pixelSprite(g.at, 2) : ""}</span>
+        <span><b>${g.name}</b><span class="note muted">${g.at <= done ? g.why : `Unlocks after ${g.at} set${g.at === 1 ? "" : "s"}`}</span></span></li>`).join("")}</ul>
+      <h3 class="gap-top">Abilities <span class="ui-hi" lang="hi">Shaktiyan</span></h3>
       <p class="muted note">A station's bronze medal unlocks its ability; silver and gold raise it to II and III.</p>
       <ul class="abilities">${TOPICS.map((t) => {
         const a = c.abilities.find((x) => x.key === t.key);
@@ -749,7 +800,6 @@ function summaryScreen() {
   const items = set.ids.map((id) => ({ q: QUESTION.get(id), given: set.answers[id] }));
   const right = items.filter((x) => x.given.choice === x.q.answer).length;
   const secs = items.map((x) => x.given.seconds);
-  const again = items.filter((x) => x.given.choice !== x.q.answer || x.given.seconds > SLOW);
   return `
     <h2>Set finished<span class="hi" lang="hi">Set poora hua</span></h2>
     ${arrival(items, right)}
@@ -764,18 +814,43 @@ function summaryScreen() {
       <button class="quiet" data-act="home">Home</button>
     </div>
     <section class="gap-top">
-      <h3>${ui("Worth a second look", "Dobara dekhne layak")}</h3>
-      <p class="muted note">Answers that were different, or took over ${SLOW} s.</p>
-      ${again.length ? `<ol class="review">${again.map((x) => reviewItem(x.q, x.given, `${plain(TOPIC[x.q.topic])} · ${x.given.seconds} s`)).join("")}</ol>`
-        : `<p>Nothing this time: every answer was right and under ${SLOW} s.</p>`}
+      <h3>${ui("Your answers", "Aapke jawab")}</h3>
+      <ol class="scorecard" aria-label="Right and different answers, in order">${items.map((x, i) => `<li><a href="#a${i + 1}" class="${x.given.choice === x.q.answer ? "ok" : "miss"}">${i + 1}</a></li>`).join("")}</ol>
+      <p class="muted note">${items.length - right ? `${items.length - right} to learn from, marked in rose. Tap a number to jump to it.` : "All right. The working is below if you want to check your method."}</p>
+      <ol class="answers">${items.map((x, i) => answerCard(x.q, x.given, i + 1)).join("")}</ol>
     </section>`;
+}
+
+// One question at the end of a set: what she chose, the right answer if hers was different, and the working.
+function answerCard(q, given, n) {
+  const right = given.choice === q.answer;
+  const answered = given.choice !== null && given.choice !== undefined;
+  return `<li class="answer ${right ? "is-right" : "is-miss"}" id="a${n}">
+    <div class="answer-head"><span class="a-num">${n}</span><span class="muted note">${plain(TOPIC[q.topic])} · ${given.seconds} s</span>
+      <span class="tag ${right ? "right" : "mark"}">${right ? "Right" : answered ? "Different answer" : "Not answered"}</span></div>
+    ${q.passage ? `<p class="muted note">${q.passage}</p>` : ""}
+    <p class="a-q">${say(q)}</p>
+    <div class="a-rows">
+      <p class="a-row ${right ? "a-good" : "a-bad"}"><span class="a-label">You chose</span><span>${answered ? `${given.choice + 1}. ${say(q.options[given.choice])}` : "Nothing"}</span></p>
+      ${right ? "" : `<p class="a-row a-good"><span class="a-label">Correct answer</span><span>${q.answer + 1}. ${say(q.options[q.answer])}</span></p>`}
+    </div>
+    <div class="solution"><span class="a-label">How to get it</span>${solutionText(q)}</div>
+  </li>`;
 }
 
 function arrival(items, right) {
   const { at, lap } = journey();
   const counted = Object.keys(set.answers).length >= FULL_SET;
   const fixed = (set.repairs || []).filter((id) => set.answers[id]?.choice === QUESTION.get(id).answer).length;
-  return `<div class="arrival panel">
+  const done = setsDone();
+  const fresh = counted ? GEAR_UP.filter((g) => g.at === done) : [];
+  return `${fresh.length ? `<div class="glowup panel" role="status">
+    <div class="stage glow">${pixelSprite(done, 7)}</div>
+    <div><p class="glow-title">Glow up!<span class="hi" lang="hi">Naya look!</span></p>
+      ${fresh.map((g) => `<p class="glow-item">New: <b>${g.name}</b> <span class="muted">· ${g.why}</span></p>`).join("")}
+      <p class="muted note">${GEAR_UP.filter((g) => g.at <= done).length} of ${GEAR_UP.length} upgrades unlocked.</p></div>
+  </div>` : ""}
+  <div class="arrival panel">
     <p class="arrive-line">${counted ? `Welcome to <b>${ROUTE[at].place}</b>, ${ROUTE[at].country}` : "Answer 5 or more to travel one stop"}<span class="hi" lang="hi">${counted ? `${ROUTE[at].place} pahunch gayi` : "5 ya zyada jawab = ek nayi jagah"}</span></p>
     ${counted ? `<p class="note muted">Things to do here:</p>${todoList(ROUTE[at])}` : ""}
     <p class="arrive-facts"><span><b class="num">${at + 1}</b>/${ROUTE.length} stop${lap > 1 ? `, lap ${lap}` : ""}</span>

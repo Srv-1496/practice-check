@@ -525,7 +525,6 @@ function homeScreen() {
   return `
     <h2>What would you like to do today?<span class="hi" lang="hi">Aaj kya karna chahengi?</span></h2>
     ${weekLine(rows)}
-    ${characterCard(false)}
     <div class="choices">
       <div class="panel choice main" style="--line: var(--l-${line}); --on-line: var(--on-${line})">
         <h3>${ui("Next stop", "Agla station")}</h3>
@@ -546,6 +545,7 @@ function homeScreen() {
       </div>
     </div>
     ${fixItRow()}
+    <section>${characterCard(false)}</section>
     <section>${journeyBlock()}</section>
     <p class="lead after">A short set most days helps more than a long one once a week. Nothing here is timed unless you choose the baseline check.
       <span class="hi" lang="hi">Roz ka chhota set, hafte mein ek lambe set se zyada madad karta hai. Baseline check ke alawa yahan koi countdown nahi hai.</span></p>

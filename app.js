@@ -124,7 +124,7 @@ function render() {
   document.body.dataset.lang = lang;
   const busy = attempt || (set && !set.done);
   const atHome = !attempt && !set && screen === "home";
-  document.getElementById("nav-home").hidden = atHome;
+  document.getElementById("nav-home").setAttribute("aria-current", atHome ? "page" : "false");
   document.getElementById("nav-progress").hidden = Boolean(busy);
   document.getElementById("nav-progress").setAttribute("aria-current", !busy && !set && screen === "dashboard" ? "page" : "false");
   let body;
@@ -329,6 +329,81 @@ function journeyBlock() {
   </div>`;
 }
 
+// The character: a yatri who levels up from sets, medals, fixes and week badges, and carries one gear piece per line.
+// Every reward names a real skill she now has, so the reward informs rather than bribes.
+const ABILITY = {
+  percentages: ["Percent Sight", "find any percent of a number"], ratio: ["Fair Share", "split an amount in a given ratio"],
+  averages: ["Balance Point", "find an average, or the missing value in one"], speed_distance: ["Swift Feet", "move between speed, distance and time"],
+  time_work: ["Team Craft", "work out when people working together finish"], interest: ["Coin Growth", "work out simple interest"],
+  profit_loss: ["Trader's Eye", "find profit, loss and discount"], series: ["Pattern Sense", "continue a number series"],
+  coding: ["Code Breaker", "crack a letter code"], calendar: ["Time Keeper", "find the day for any date"],
+  blood_relations: ["Family Tree", "trace how two people are related"], directions: ["True North", "follow turns to a final direction"],
+  ranking: ["Line Reader", "place people in order and rank"], seating: ["Seat Master", "solve a seating arrangement"],
+  syllogism: ["Logic Gate", "test which conclusions follow"], deduction: ["If-Then Mind", "reason from if-then rules"],
+  vocabulary: ["Word Hoard", "pick the right word meaning"], verbs: ["Tense Shift", "choose the right verb form and tense"],
+  prepositions: ["Small-word Sense", "choose in, on, at, since and for"], quantifiers: ["Count Sense", "choose much, many, a, an and the"],
+  sentence_correction: ["Clean Sentence", "spot and fix a wrong sentence"], reading: ["Quick Reader", "answer from a short passage"],
+};
+const GEAR = {
+  arithmetic: { name: "Ganit Talwar", what: "sword", path: "M5 19l3-3m-1.5 1.5L4 15m4.5 2.5L6 20M8 16L19 5V3h-2L6 14" },
+  reasoning: { name: "Tark Dhaal", what: "shield", path: "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3zM12 8v8M8.5 11.5h7" },
+  english: { name: "Shabd Kalam", what: "pen", path: "M4 20l2-6L16 4l4 4-10 10-6 2zM14 6l4 4M6 14l4 4" },
+};
+const TIERS = ["Locked", "Wooden", "Iron", "Silver", "Gold"];
+const TITLES = ["Yatri", "Musafir", "Pathik", "Ghumakkad", "Khoji", "Sarathi", "Navigator", "Guide", "Explorer", "Master Yatri"];
+const MEDAL_POINTS = { bronze: 1, silver: 2, gold: 3 };
+
+function character(rows = allAnswers()) {
+  const stats = topicStats(rows);
+  const medals = stats.map((s) => ({ s, m: medal(s) }));
+  const xp = (loadHistory().length ? 20 : 0) + setsDone() * 10 + fixIt().fixed.length * 2 + weekBadges(rows) * 15 +
+    medals.reduce((a, x) => a + (MEDAL_POINTS[x.m] || 0) * 10, 0);
+  // Each level asks 10 XP more than the one before: quick early wins, slower later ones.
+  let level = 1, floor = 0, step = 30;
+  while (xp >= floor + step) { floor += step; step += 10; level += 1; }
+  const gear = SECTIONS.map((sec) => {
+    const points = medals.filter((x) => x.s.section === sec.key).reduce((a, x) => a + (MEDAL_POINTS[x.m] || 0), 0);
+    const tier = points === 0 ? 0 : points <= 2 ? 1 : points <= 5 ? 2 : points <= 9 ? 3 : 4;
+    return { sec, points, tier, next: [1, 3, 6, 10][tier] };
+  });
+  const abilities = medals.filter((x) => x.m).map((x) => ({ key: x.s.key, m: x.m, section: x.s.section }));
+  return { xp, level, title: TITLES[Math.min(level - 1, TITLES.length - 1)], into: xp - floor, step, gear, abilities, stats };
+}
+
+const icon = (path) => `<svg class="gear-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+
+function gearRow(c) {
+  return `<div class="gear">${c.gear.map((g) => `<div class="gear-slot tier-${g.tier}" style="--line: var(--l-${g.sec.key})">
+    ${icon(GEAR[g.sec.key].path)}
+    <p><b>${GEAR[g.sec.key].name}</b><span class="muted">${TIERS[g.tier]} ${GEAR[g.sec.key].what}</span>
+      <span class="note muted">${g.tier < 4 ? `${g.next - g.points} medal point${g.next - g.points === 1 ? "" : "s"} to ${TIERS[g.tier + 1]}` : "Fully forged"}</span></p>
+  </div>`).join("")}</div>`;
+}
+
+function characterCard(full) {
+  const c = character();
+  const unlocked = new Set(c.abilities.map((a) => a.key));
+  return `<div class="hero panel">
+    <div class="hero-head">
+      <div class="level-ring" style="--p: ${Math.round((c.into / c.step) * 100)}"><span class="num">${c.level}</span><small>level</small></div>
+      <div><h3>${c.title}</h3>
+        <p class="muted note">${c.into} of ${c.step} XP to level ${c.level + 1} · ${c.abilities.length} of ${TOPICS.length} abilities</p>
+        <p class="note muted">XP: 10 a set, 10 to 30 a medal, 15 a week badge, 2 a fix.</p></div>
+    </div>
+    ${gearRow(c)}
+    ${full ? `<h3 class="gap-top">Abilities <span class="ui-hi" lang="hi">Shaktiyan</span></h3>
+      <p class="muted note">A station's bronze medal unlocks its ability; silver and gold raise it to II and III.</p>
+      <ul class="abilities">${TOPICS.map((t) => {
+        const a = c.abilities.find((x) => x.key === t.key);
+        return `<li class="${a ? `has medal-${a.m}` : "locked"}" style="--line: var(--l-${t.section})">
+          <b>${ABILITY[t.key][0]}${a ? ` <span class="rank">${{ bronze: "I", silver: "II", gold: "III" }[a.m]}</span>` : ""}</b>
+          <span>${a ? `You can ${ABILITY[t.key][1]}.` : `Bronze at ${t.en} unlocks it.`}</span></li>`;
+      }).join("")}</ul>`
+      : `<p class="note">${unlocked.size ? `Latest: <b>${ABILITY[c.abilities.at(-1).key][0]}</b>.` : "Earn a bronze medal at any station to unlock your first ability."}
+        <button class="quiet" data-act="dashboard">${ui("See abilities", "Shaktiyan dekhein")}</button></p>`}
+  </div>`;
+}
+
 // ---------- Practice sets ----------
 
 const hasBank = (topic) => BANK.some((q) => q.topic === topic);
@@ -450,6 +525,7 @@ function homeScreen() {
   return `
     <h2>What would you like to do today?<span class="hi" lang="hi">Aaj kya karna chahengi?</span></h2>
     ${weekLine(rows)}
+    ${characterCard(false)}
     <div class="choices">
       <div class="panel choice main" style="--line: var(--l-${line}); --on-line: var(--on-${line})">
         <h3>${ui("Next stop", "Agla station")}</h3>
@@ -802,7 +878,8 @@ function dashboardScreen() {
   const next = stats.filter((s) => s.n >= ENOUGH).sort(byNeed).slice(0, 3);
   const untried = stats.filter((s) => !s.n);
   return `
-    <h2>Progress</h2>
+    <h2>Dashboard</h2>
+    ${characterCard(true)}
     <p class="lead">Every baseline check and practice answer saved in this browser. Baseline questions left blank count as not right and are left out of the time figures.</p>
     ${rows.length ? `
     <dl class="kpis">

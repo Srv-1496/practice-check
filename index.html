@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Practice check</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header><div class="wrap">
+  <h1 class="brand"><span class="dot" aria-hidden="true"></span>Practice check</h1>
+  <nav aria-label="Main">
+    <button class="quiet" data-act="home" id="nav-home">Home</button>
+    <button class="quiet" data-act="dashboard" id="nav-progress">Progress <span class="ui-hi" lang="hi">Pragati</span></button>
+    <div class="lang" role="group" aria-label="Question language">
+      <button data-act="lang" data-lang="en">English</button>
+      <button data-act="lang" data-lang="hi" lang="hi">Hinglish</button>
+      <button data-act="lang" data-lang="both">Both</button>
+    </div>
+  </nav>
+</div></header>
+<main class="wrap" id="app"></main>
+<footer><div class="wrap muted mono">Saved in this browser and synced to your progress sheet.</div></footer>
+
+<dialog id="ask">
+  <p id="ask-text"></p>
+  <div class="row" style="justify-content:flex-end;margin-top:1.25rem">
+    <button id="ask-no"></button>
+    <button id="ask-yes" class="primary"></button>
+  </div>
+</dialog>
+<input type="file" id="restore-file" accept="application/json,.json">
+
+<script src="questions.js"></script>
+<script src="topics.js"></script>
+<!-- Practice banks. The page still works if any of these files is missing. -->
+<script src="bank_arithmetic.js"></script>
+<script src="bank_reasoning.js"></script>
+<script src="bank_english.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

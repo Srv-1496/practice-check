@@ -1,0 +1,899 @@
+// Practice check: a timed baseline paper plus untimed practice sets. Everything is saved in this browser only.
+const KEY_RUNNING = "aptitude.current";           // baseline attempt in progress
+const KEY_HISTORY = "aptitude.history";           // finished baseline attempts
+const KEY_PRACTICE = "aptitude.practice";         // every checked practice answer, one entry per question
+const KEY_SET = "aptitude.practice.current";      // practice set in progress
+const KEY_LAST_SET = "aptitude.practice.last";    // ids of the previous set, so the next one differs
+const SLOW = 90;   // the baseline paper gives 15 minutes for 10 questions, so 90 s is its pace
+const FAST = 20;   // a different answer in under 20 s reads as a guess rather than a worked attempt
+const ENOUGH = 5;  // fewer answers than this in a topic say nothing about it yet
+const SET_SIZE = 10;
+
+const BANK = [
+  ...(typeof BANK_ARITHMETIC !== "undefined" ? BANK_ARITHMETIC : []),
+  ...(typeof BANK_REASONING !== "undefined" ? BANK_REASONING : []),
+  ...(typeof BANK_ENGLISH !== "undefined" ? BANK_ENGLISH : []),
+];
+const QUESTION = new Map([...BANK, ...QUESTIONS].map((q) => [q.id, q]));
+const TOPIC = Object.fromEntries(TOPICS.map((t) => [t.key, t]));
+const TOP_LEVEL = {};
+BANK.forEach((q) => { TOP_LEVEL[q.topic] = Math.max(TOP_LEVEL[q.topic] || 1, q.level); });
+const app = document.getElementById("app");
+const dialog = document.getElementById("ask");
+
+// Storage can hold anything (an older version, a hand edit), so a bad value falls back instead of blanking the page.
+function read(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+const write = (key, value) => {
+  localStorage.setItem(key, JSON.stringify(value));
+  if (key === KEY_HISTORY || key === KEY_PRACTICE) copyToDisk();
+};
+// Browser storage stays on one device, so every change is also sent to the owner's Google Sheet (an Apps Script
+// web app). It keeps her rows for the dashboard and a backup that the page loads on her other devices.
+// The key only stops random requests: anyone reading this file can see it.
+const SHEET_URL = "PASTE_WEB_APP_URL";
+const SHEET_KEY = "pc-7f3k-2026";
+const online = () => SHEET_URL.startsWith("https://");
+function learner() {
+  let name = localStorage.getItem("aptitude.name");
+  while (!name) name = (prompt("Your first name (type it the same way on every device):") || "").trim().toLowerCase();
+  localStorage.setItem("aptitude.name", name);
+  return name;
+}
+// Sending before the Sheet's copy is merged in would overwrite her other devices' answers, so wait for it.
+let synced = false;
+function copyToDisk() {
+  if (!online() || !synced) return;
+  const body = JSON.stringify({ key: SHEET_KEY, name: learner(), history: loadHistory(), practice: loadPractice(), rows: allAnswers() });
+  // text/plain keeps the request "simple", so the browser sends it without a CORS check Apps Script cannot answer.
+  fetch(SHEET_URL, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" }, body }).catch(() => {});
+}
+async function loadFromSheet() {
+  if (!online()) return;
+  try {
+    const url = `${SHEET_URL}?key=${SHEET_KEY}&name=${encodeURIComponent(learner())}`;
+    const data = await (await fetch(url)).json();
+    if (data.history || data.practice) mergeIn(data);
+    synced = true;
+  } catch { /* offline: this browser's copy is still here */ }
+}
+// Saved lists are cleaned once per change of the stored text, not on every screen that reads them.
+const cache = {};
+function loadList(key, clean) {
+  const raw = localStorage.getItem(key);
+  if (cache[key]?.raw !== raw) {
+    const list = read(key, []);
+    cache[key] = { raw, list: (Array.isArray(list) ? list : []).flatMap((x) => {
+      try { return [clean(x)]; } catch { return []; }
+    }) };
+  }
+  return cache[key].list;
+}
+
+let lang = ["en", "hi", "both"].includes(localStorage.getItem("aptitude.lang")) ? localStorage.getItem("aptitude.lang") : "both";
+let hideWatch = localStorage.getItem("aptitude.hideWatch") === "1";
+let screen = "home";   // home, dashboard or results, when no test or set is running
+let viewing = null;    // index of the baseline attempt shown on the results screen
+let notice = "";
+
+let attempt = read(KEY_RUNNING, null);
+if (!(attempt && attempt.sec >= 0 && attempt.sec < SECTIONS.length && attempt.choice && attempt.seconds && Array.isArray(attempt.used))) attempt = null;
+
+let set = read(KEY_SET, null);
+if (!(set && Array.isArray(set.ids) && set.ids.length && set.ids.every((id) => QUESTION.has(id)) && set.answers)) set = null;
+else if (!set.answers[set.ids[set.idx]]) set.shownAt = Date.now(); // time while the page was closed is not counted
+
+const questionsIn = (key) => QUESTIONS.filter((q) => q.section === key);
+const currentPart = () => questionsIn(SECTIONS[attempt.sec].key);
+const saveAttempt = () => write(KEY_RUNNING, attempt);
+const saveSet = () => write(KEY_SET, set);
+function dropSet() {
+  set = null;
+  localStorage.removeItem(KEY_SET);
+}
+const ui = (en, hi) => `${en}<span class="ui-hi" lang="hi">${hi}</span>`;
+const plain = (x) => (lang === "en" || !x.hi || x.hi === x.en ? x.en : `${x.en} · ${x.hi}`);
+const clock = (secs) => `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}`;
+const minSec = (secs) => `${Math.floor(secs / 60)} min ${Math.round(secs % 60)} s`;
+const dateText = (iso) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const localDay = (date) => new Date(date).toLocaleDateString("en-CA"); // YYYY-MM-DD in her time zone
+const rightIn = (record) => record.sections.reduce((sum, s) => sum + s.correct, 0);
+const pct = (part, whole) => `${Math.round((100 * part) / whole)}%`;
+const solutionText = (q) => say(q.solution, q.section === "english" ? "both" : lang);
+
+// English, Hinglish or both. Text with no Hinglish (or the same in both, like numbers) shows once.
+function say(text, mode = lang) {
+  if (mode === "en" || !text.hi || text.hi === text.en) return text.en;
+  if (mode === "hi") return `<span lang="hi">${text.hi}</span>`;
+  return `${text.en}<span class="hi" lang="hi">${text.hi}</span>`;
+}
+
+function ask(message, yes, no, onYes) {
+  document.getElementById("ask-text").innerHTML = message;
+  document.getElementById("ask-yes").innerHTML = yes;
+  document.getElementById("ask-no").innerHTML = no;
+  document.getElementById("ask-yes").onclick = () => { dialog.close(); onYes(); };
+  document.getElementById("ask-no").onclick = () => dialog.close();
+  dialog.showModal();
+}
+
+function render() {
+  document.querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.lang === lang));
+  document.body.dataset.lang = lang;
+  const busy = attempt || (set && !set.done);
+  const atHome = !attempt && !set && screen === "home";
+  document.getElementById("nav-home").hidden = atHome;
+  document.getElementById("nav-progress").hidden = Boolean(busy);
+  document.getElementById("nav-progress").setAttribute("aria-current", !busy && !set && screen === "dashboard" ? "page" : "false");
+  let body;
+  if (attempt) body = attempt.running ? questionScreen() : readyScreen();
+  else if (set) body = set.done ? summaryScreen() : practiceScreen();
+  else if (screen === "results" && loadHistory()[viewing]) body = resultsScreen(loadHistory()[viewing]);
+  else if (screen === "dashboard") body = dashboardScreen();
+  else body = homeScreen();
+  app.innerHTML = (notice ? `<p class="panel notice" role="status">${notice}</p>` : "") + body;
+  notice = "";
+  tick();
+}
+
+function goTo(name) {
+  screen = name;
+  render();
+  scrollTo(0, 0);
+}
+
+// ---------- Saved data ----------
+
+// A record can come from an old version or a backup file, so keep only known fields with the right types.
+function cleanRecord(r) {
+  const sections = SECTIONS.map((s) => {
+    const x = r.sections.find((y) => y.key === s.key);
+    const out = { key: s.key, correct: Number(x.correct), used: Number(x.used), allowed: Number(x.allowed) };
+    if (![out.correct, out.used, out.allowed].every(Number.isFinite)) throw new Error("bad numbers");
+    return out;
+  });
+  const questions = Object.fromEntries(QUESTIONS.map((q) => {
+    const x = r.questions?.[q.id] || {};
+    return [q.id, { choice: Number.isInteger(x.choice) ? x.choice : null, seconds: Number(x.seconds) || 0 }];
+  }));
+  return { date: new Date(r.date).toISOString(), sections, questions };
+}
+
+// Answers keep their own topic and section, so they still count if a bank file goes missing later.
+function cleanAnswer(a) {
+  const out = {
+    date: new Date(a.date).toISOString(), set: String(a.set ?? a.date), id: String(a.id),
+    section: String(a.section), topic: String(a.topic), level: Number(a.level) || 1,
+    choice: Number.isInteger(a.choice) ? a.choice : null, correct: a.correct === true, seconds: Number(a.seconds),
+  };
+  if (!a.id || !TOPIC[out.topic] || !Number.isFinite(out.seconds)) throw new Error("bad answer");
+  return out;
+}
+
+const loadHistory = () => loadList(KEY_HISTORY, cleanRecord);
+const loadPractice = () => loadList(KEY_PRACTICE, cleanAnswer);
+
+// One row per question answered, baseline and practice together. This is the grain of the dashboard and the CSV.
+function allAnswers() {
+  const rows = [];
+  for (const r of loadHistory()) {
+    for (const q of QUESTIONS) {
+      const x = r.questions[q.id];
+      rows.push({ date: r.date, set: r.date, mode: "baseline", id: q.id, section: q.section, topic: BASELINE_TOPIC[q.id],
+        level: null, choice: x.choice, correct: x.choice === q.answer, seconds: x.seconds });
+    }
+  }
+  for (const a of loadPractice()) rows.push({ ...a, mode: "practice" });
+  return rows.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function quantile(values, p) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const at = (sorted.length - 1) * p;
+  const low = Math.floor(at);
+  return sorted[low] + (sorted[Math.ceil(at)] - sorted[low]) * (at - low);
+}
+const median = (values) => quantile(values, 0.5);
+
+// A topic moves up a level after 4 of the last 5 practice answers at its current level are right.
+function topicLevels() {
+  const level = {};
+  const run = {};
+  for (const a of loadPractice()) {
+    level[a.topic] ??= 1;
+    if (a.level !== level[a.topic]) continue;
+    run[a.topic] = [...(run[a.topic] || []), a.correct].slice(-5);
+    if (run[a.topic].length === 5 && run[a.topic].filter(Boolean).length >= 4 && level[a.topic] < (TOP_LEVEL[a.topic] || 1)) {
+      level[a.topic] += 1;
+      run[a.topic] = [];
+    }
+  }
+  return level;
+}
+
+function topicStats(rows = allAnswers()) {
+  const levels = topicLevels();
+  return TOPICS.map((t) => {
+    const mine = rows.filter((r) => r.topic === t.key);
+    const secs = mine.filter((r) => r.choice !== null).map((r) => r.seconds);
+    return { ...t, n: mine.length, right: mine.filter((r) => r.correct).length, secs, median: median(secs),
+      recent: mine.slice(-10), before: mine.slice(-20, -10), level: levels[t.key] || 1 };
+  });
+}
+
+// Lowest share right first; ties go to the slower median time.
+const byNeed = (a, b) => a.right / a.n - b.right / b.n || (b.median ?? 0) - (a.median ?? 0);
+
+// ---------- Practice sets ----------
+
+const hasBank = (topic) => BANK.some((q) => q.topic === topic);
+
+// The same rule as "What to work on next", falling back to small samples while there is little data, plus one new topic.
+function suggestedTopics() {
+  const stats = topicStats().filter((s) => hasBank(s.key));
+  const ranked = [...stats.filter((s) => s.n >= ENOUGH).sort(byNeed), ...stats.filter((s) => s.n && s.n < ENOUGH).sort(byNeed)];
+  const untried = stats.filter((s) => !s.n);
+  const picks = [...ranked.slice(0, 3), ...untried.slice(0, ranked.length ? 1 : 3)];
+  return picks.length ? picks.map((s) => s.key) : stats.slice(0, 3).map((s) => s.key);
+}
+
+function buildSet(focus) {
+  const last = new Map(loadPractice().map((a) => [a.id, a])); // latest answer per question
+  const levels = topicLevels();
+  let topics = suggestedTopics();
+  if (focus.startsWith("section:")) topics = TOPICS.filter((t) => t.section === focus.slice(8) && hasBank(t.key)).map((t) => t.key);
+  if (focus.startsWith("topic:")) topics = [focus.slice(6)];
+  // Not seen first, then last answered differently or slowly, then the rest. Within that, nearest her level, easier first.
+  const rank = (q) => {
+    const a = last.get(q.id);
+    const tier = !a ? 0 : !a.correct || a.seconds > SLOW ? 1 : 2;
+    const lv = levels[q.topic] || 1;
+    return tier * 10 + Math.abs(q.level - lv) + (q.level > lv ? 0.5 : 0) + Math.random() * 0.4;
+  };
+  const queues = topics.map((t) => BANK.filter((q) => q.topic === t).map((q) => [rank(q), q]).sort((a, b) => a[0] - b[0]).map(([, q]) => q));
+  // One topic has only 8 questions, so its sets hold 6, leaving room for the next set to differ.
+  const size = topics.length === 1 ? Math.min(SET_SIZE, queues[0].length - 2) : SET_SIZE;
+  const picked = [];
+  while (picked.length < size && queues.some((x) => x.length)) {
+    for (const queue of queues) if (queue.length && picked.length < size) picked.push(queue.shift());
+  }
+  const previous = read(KEY_LAST_SET, []);
+  const spare = queues.flat();
+  if (spare.length && picked.length === previous.length && picked.every((q) => previous.includes(q.id))) {
+    picked[picked.length - 1] = spare[Math.floor(Math.random() * spare.length)];
+  }
+  return picked.sort((a, b) => a.level - b.level).map((q) => q.id);
+}
+
+function startPractice(focus) {
+  const ids = buildSet(focus);
+  if (!ids.length) return;
+  set = { id: new Date().toISOString(), focus, ids, idx: 0, answers: {}, picked: null, spent: 0, shownAt: Date.now(), done: false };
+  write(KEY_LAST_SET, ids);
+  saveSet();
+  render();
+  scrollTo(0, 0);
+  document.getElementById("question").focus();
+}
+
+const elapsed = () => set.spent + (set.shownAt ? (Date.now() - set.shownAt) / 1000 : 0);
+
+function pick(i) {
+  set.picked = i;
+  saveSet();
+  render();
+  document.getElementById("check").focus();
+}
+
+// The answer is saved the moment it is checked, so leaving mid-set never loses it.
+function check() {
+  const id = set.ids[set.idx];
+  if (set.picked === null || set.answers[id]) return;
+  const q = QUESTION.get(id);
+  const seconds = Math.round(elapsed());
+  set.answers[id] = { choice: set.picked, seconds };
+  write(KEY_PRACTICE, [...loadPractice(), { date: new Date().toISOString(), set: set.id, id, section: q.section,
+    topic: q.topic, level: q.level, choice: set.picked, correct: set.picked === q.answer, seconds }]);
+  saveSet();
+  render();
+  document.getElementById("next").focus();
+}
+
+function nextQuestion() {
+  if (!set.answers[set.ids[set.idx]]) return;
+  if (set.idx === set.ids.length - 1) set.done = true;
+  else Object.assign(set, { idx: set.idx + 1, picked: null, spent: 0, shownAt: Date.now() });
+  saveSet();
+  render();
+  scrollTo(0, 0);
+  document.getElementById("question")?.focus();
+}
+
+// The stopwatch pauses while the tab is hidden, so time away from the page is not counted against her.
+document.addEventListener("visibilitychange", () => {
+  if (!set || set.done || set.answers[set.ids[set.idx]]) return;
+  if (document.hidden) Object.assign(set, { spent: elapsed(), shownAt: null });
+  else set.shownAt = Date.now();
+  saveSet();
+});
+
+// ---------- Screens: home ----------
+
+function focusOptions(focus) {
+  const option = (value, label, ok = true) =>
+    `<option value="${value}" ${value === focus ? "selected" : ""} ${ok ? "" : "disabled"}>${label}</option>`;
+  return option("suggested", lang === "en" ? "Suggested for you" : "Suggested for you · Aapke liye chune gaye") +
+    SECTIONS.map((s) => `<optgroup label="${plain(s)}">
+      ${option(`section:${s.key}`, `All of ${s.en}`, TOPICS.some((t) => t.section === s.key && hasBank(t.key)))}
+      ${TOPICS.filter((t) => t.section === s.key).map((t) => option(`topic:${t.key}`, plain(t) + (hasBank(t.key) ? "" : " (no questions yet)"), hasBank(t.key))).join("")}
+    </optgroup>`).join("");
+}
+
+function homeScreen() {
+  const rows = allAnswers();
+  const last = loadHistory().at(-1);
+  const focus = localStorage.getItem("aptitude.focus") || "suggested";
+  return `
+    <h2>What would you like to do today?<span class="hi" lang="hi">Aaj kya karna chahengi?</span></h2>
+    <p class="lead">A short set most days helps more than a long one once a week. Nothing here is timed unless you choose the baseline check.
+      <span class="hi" lang="hi">Roz ka chhota set, hafte mein ek lambe set se zyada madad karta hai. Baseline check ke alawa yahan koi countdown nahi hai.</span></p>
+    <div class="choices">
+      <div class="panel choice main">
+        <h3>${ui("Practice a set", "Abhyaas set")}</h3>
+        <p class="muted">${SET_SIZE} questions, different each time. After each answer you see the right option and the working.
+          <span class="hi" lang="hi">Har baar alag sawaal. Har jawab ke baad sahi option aur poora hal dikhega.</span></p>
+        ${BANK.length ? `<label class="field">What to practise <span lang="hi">Kya abhyaas karein</span>
+          <select id="focus">${focusOptions(focus)}</select></label>
+          <p class="note muted">Suggested now: ${suggestedTopics().map((k) => TOPIC[k].en).join(", ")}</p>
+          <div class="push"><button class="primary" data-act="practice">${ui("Start practice", "Shuru karein")}</button></div>`
+        : `<p class="note">Practice questions are not on this computer yet. The baseline check works.</p>`}
+      </div>
+      <div class="panel choice">
+        <h3>${ui("Baseline check", "Baseline jaanch")}</h3>
+        <p class="muted">The same ${QUESTIONS.length} questions in three timed parts, ${SECTIONS.reduce((sum, s) => sum + s.minutes, 0)} minutes in all. Take it every few weeks to see how each part moves.
+          <span class="hi" lang="hi">Teen timed bhaag mein wahi ${QUESTIONS.length} sawaal. Har kuch hafton mein dobara karein.</span></p>
+        ${last ? `<p class="note mono">Last: ${dateText(last.date)} · ${rightIn(last)} of ${QUESTIONS.length} right</p>` : ""}
+        <div class="push"><button data-act="begin">${ui("Start baseline check", "Shuru karein")}</button></div>
+      </div>
+    </div>
+    <div class="panel strip">
+      <dl class="facts">
+        <div><dd>${daysPractised(rows, 7)}</dd><dt>days practised, last 7</dt></div>
+        <div><dd>${rows.length}</dd><dt>questions answered</dt></div>
+      </dl>
+      <button data-act="dashboard">${ui("See progress", "Pragati dekhein")}</button>
+    </div>`;
+}
+
+function daysPractised(rows, days) {
+  const from = new Date();
+  from.setDate(from.getDate() - (days - 1));
+  return new Set(rows.map((r) => localDay(r.date)).filter((d) => d >= localDay(from))).size;
+}
+
+// ---------- Screens: practice ----------
+
+function practiceScreen() {
+  const id = set.ids[set.idx];
+  const q = QUESTION.get(id);
+  const given = set.answers[id];
+  const shown = given ? given.choice : set.picked;
+  const last = set.idx === set.ids.length - 1;
+  return `
+    <div class="testbar">
+      <div class="where"><b>${ui("Practice", "Abhyaas")}</b>
+        <span class="muted note">Question ${set.idx + 1} of ${set.ids.length} · ${plain(TOPIC[q.topic])} · level ${q.level}</span></div>
+      <div class="row">
+        <span class="watch quietly" id="watch" role="timer" aria-label="Time on this question" ${hideWatch ? "hidden" : ""}>${clock(given ? given.seconds : elapsed())}</span>
+        <button class="quiet" data-act="watch">${hideWatch ? "Show time" : "Hide time"}</button>
+      </div>
+    </div>
+    <ol class="steps" aria-hidden="true">${set.ids.map((x, i) => `<li class="${set.answers[x] ? "done" : i === set.idx ? "now" : ""}"></li>`).join("")}</ol>
+    ${q.passage ? `<div class="panel passage"><span class="label">Read this first <span lang="hi">Pehle ise padhein</span></span>${q.passage}</div>` : ""}
+    <p class="question" id="question" tabindex="-1">${say(q)}</p>
+    <div class="options" role="group" aria-labelledby="question">
+      ${q.options.map((o, i) => `<button class="option ${given && i === q.answer ? "is-right" : ""}" data-act="pick" data-i="${i}"
+        aria-pressed="${shown === i}" ${given ? "disabled" : ""}><span class="key">${i + 1}</span><span>${say(o)}</span></button>`).join("")}
+    </div>
+    ${given ? feedback(q, given) : ""}
+    <div class="row spread actions">
+      <span class="muted note">Keys: 1 to 4 choose, Enter checks.</span>
+      ${given ? `<button class="primary" id="next" data-act="next">${last ? ui("See summary", "Summary dekhein") : ui("Next question", "Agla sawaal")}</button>`
+        : `<button class="primary" id="check" data-act="check" ${set.picked === null ? "disabled" : ""}>${ui("Check answer", "Jawab jaanchein")}</button>`}
+    </div>`;
+}
+
+function feedback(q, given) {
+  const right = given.choice === q.answer;
+  return `<div class="panel feedback" role="status">
+    <div class="verdict ${right ? "good" : ""}">${right ? ui("Right", "Sahi") : ui("A different answer", "Alag jawab")}</div>
+    ${right ? "" : `<div>The right answer is <b>${q.answer + 1}</b>: ${say(q.options[q.answer])}</div>`}
+    <div class="solution">${solutionText(q)}</div>
+  </div>`;
+}
+
+function summaryScreen() {
+  const items = set.ids.map((id) => ({ q: QUESTION.get(id), given: set.answers[id] }));
+  const right = items.filter((x) => x.given.choice === x.q.answer).length;
+  const secs = items.map((x) => x.given.seconds);
+  const again = items.filter((x) => x.given.choice !== x.q.answer || x.given.seconds > SLOW);
+  return `
+    <h2>Set finished<span class="hi" lang="hi">Set poora hua</span></h2>
+    <div class="panel gap-top"><dl class="facts">
+      <div><dd>${right} of ${items.length}</dd><dt>right</dt></div>
+      <div><dd>${minSec(secs.reduce((a, b) => a + b, 0))}</dd><dt>total time</dt></div>
+      <div><dd>${Math.round(median(secs))} s</dd><dt>median per question</dt></div>
+    </dl></div>
+    <div class="row gap-top">
+      <button class="primary" data-act="practice-again">${ui("Another set", "Ek aur set")}</button>
+      <button data-act="dashboard">${ui("See progress", "Pragati dekhein")}</button>
+      <button class="quiet" data-act="home">Home</button>
+    </div>
+    <section class="gap-top">
+      <h3>${ui("Worth a second look", "Dobara dekhne layak")}</h3>
+      <p class="muted note">Answers that were different, or took over ${SLOW} s.</p>
+      ${again.length ? `<ol class="review">${again.map((x) => reviewItem(x.q, x.given, `${plain(TOPIC[x.q.topic])} · ${x.given.seconds} s`)).join("")}</ol>`
+        : `<p>Nothing this time: every answer was right and under ${SLOW} s.</p>`}
+    </section>`;
+}
+
+// ---------- Screens: baseline ----------
+
+function readyScreen() {
+  const s = SECTIONS[attempt.sec];
+  return `
+    <p class="muted mono">Part ${attempt.sec + 1} of ${SECTIONS.length}</p>
+    <h2>${s.en} <span class="ui-hi" lang="hi">${s.hi}</span></h2>
+    <p>${questionsIn(s.key).length} questions, ${s.minutes} minutes. The clock starts when you press Start.${s.key === "english" ? " This part is in English only." : ""}
+      <span class="hi" lang="hi">${questionsIn(s.key).length} sawaal, ${s.minutes} minute. Ghadi tabhi chalegi jab aap Start dabayengi.${s.key === "english" ? " Yeh bhaag sirf English mein hai." : ""}</span></p>
+    <div class="row gap-top"><button class="primary" data-act="start-section">${ui("Start", "Shuru karein")}</button></div>`;
+}
+
+function questionScreen() {
+  const s = SECTIONS[attempt.sec];
+  const list = questionsIn(s.key);
+  const q = list[attempt.idx];
+  const last = attempt.idx === list.length - 1;
+  return `
+    <div class="testbar">
+      <div class="where"><b>${s.en} <span class="ui-hi" lang="hi">${s.hi}</span></b>
+        <span class="muted note">Part ${attempt.sec + 1} of ${SECTIONS.length} · question ${attempt.idx + 1} of ${list.length}</span></div>
+      <div class="row">
+        <span class="watch" id="timer" role="timer" aria-label="Time left in this part">--:--</span>
+        <button class="quiet" data-act="end-early">${ui("Finish part", "Bhaag poora karein")}</button>
+      </div>
+    </div>
+    <ol class="navigator" aria-label="Questions in this part">
+      ${list.map((x, i) => `<li><button data-act="go" data-i="${i}" class="${attempt.choice[x.id] != null ? "answered" : ""}" aria-current="${i === attempt.idx}"
+        aria-label="Question ${i + 1}${attempt.choice[x.id] != null ? ", answered" : ""}">${i + 1}</button></li>`).join("")}
+    </ol>
+    <p class="legend muted">Filled boxes are answered. Keys: 1 to 4 choose, arrows move. <span lang="hi">Bhare hue box = jawab diya.</span></p>
+    ${q.passage ? `<div class="panel passage"><span class="label">Read this first <span lang="hi">Pehle ise padhein</span></span>${q.passage}</div>` : ""}
+    <p class="question" id="question" tabindex="-1">${say(q)}</p>
+    <div class="options" role="group" aria-labelledby="question">
+      ${q.options.map((o, i) => `<button class="option" data-act="choose" data-i="${i}" aria-pressed="${attempt.choice[q.id] === i}">
+        <span class="key">${i + 1}</span><span>${say(o)}</span></button>`).join("")}
+    </div>
+    <div class="row spread actions">
+      <button data-act="go" data-i="${attempt.idx - 1}" ${attempt.idx === 0 ? "disabled" : ""}>${ui("Back", "Peeche")}</button>
+      <div class="row">
+        ${attempt.choice[q.id] != null ? `<button class="quiet" data-act="clear">${ui("Clear answer", "Jawab hatayein")}</button>` : ""}
+        ${last ? `<button class="primary" data-act="end-early">${ui("Finish part", "Bhaag poora karein")}</button>`
+               : `<button class="primary" data-act="go" data-i="${attempt.idx + 1}">${ui(attempt.choice[q.id] != null ? "Next" : "Skip / Next", "Aage")}</button>`}
+      </div>
+    </div>`;
+}
+
+// Adds the time since the question was shown. Capped at the deadline so a long-closed tab does not inflate it.
+function countTimeOnQuestion() {
+  const now = Math.min(Date.now(), attempt.endsAt);
+  const id = currentPart()[attempt.idx].id;
+  attempt.seconds[id] = (attempt.seconds[id] || 0) + Math.max(0, now - attempt.shownAt) / 1000;
+  attempt.shownAt = now;
+}
+
+function go(i) {
+  countTimeOnQuestion();
+  attempt.idx = i;
+  saveAttempt();
+  render();
+  document.getElementById("question").focus();
+}
+
+function choose(i) {
+  const id = currentPart()[attempt.idx].id;
+  if (i === null) delete attempt.choice[id];
+  else attempt.choice[id] = i;
+  saveAttempt();
+  render();
+  (app.querySelector(`.option[data-i="${i}"]`) || document.getElementById("question")).focus();
+}
+
+function endSection() {
+  // The timer and a confirm button can both land here; only the first call may move the test on.
+  if (!attempt?.running) return;
+  countTimeOnQuestion();
+  attempt.used[attempt.sec] = (Math.min(Date.now(), attempt.endsAt) - attempt.startedAt) / 1000;
+  attempt.running = false;
+  attempt.sec += 1;
+  if (dialog.open) dialog.close();
+  if (attempt.sec < SECTIONS.length) { saveAttempt(); render(); return; }
+  const record = {
+    date: new Date(attempt.created).toISOString(),
+    sections: SECTIONS.map((s, i) => ({
+      key: s.key,
+      correct: questionsIn(s.key).filter((q) => attempt.choice[q.id] === q.answer).length,
+      used: Math.round(attempt.used[i]),
+      allowed: s.minutes * 60,
+    })),
+    questions: Object.fromEntries(QUESTIONS.map((q) => [q.id, { choice: attempt.choice[q.id] ?? null, seconds: Math.round(attempt.seconds[q.id] || 0) }])),
+  };
+  const list = [...loadHistory(), record];
+  write(KEY_HISTORY, list);
+  attempt = null;
+  localStorage.removeItem(KEY_RUNNING);
+  viewing = list.length - 1;
+  goTo("results");
+}
+
+// Reads the clock from timestamps, so a background tab or a refresh never drifts.
+function tick() {
+  if (attempt?.running) {
+    const left = (attempt.endsAt - Date.now()) / 1000;
+    if (left <= 0) return endSection();
+    const timer = document.getElementById("timer");
+    timer.textContent = clock(Math.ceil(left));
+    timer.classList.toggle("last-minute", left <= 60);
+  } else if (set && !set.done && !set.answers[set.ids[set.idx]]) {
+    const watch = document.getElementById("watch");
+    if (watch) watch.textContent = clock(elapsed());
+  }
+}
+setInterval(tick, 500);
+
+function resultsScreen(record) {
+  const correct = rightIn(record);
+  const used = record.sections.reduce((sum, s) => sum + s.used, 0);
+  const allowed = record.sections.reduce((sum, s) => sum + s.allowed, 0);
+  return `
+    <h2>Baseline results <span class="hi" lang="hi">Baseline ke parinaam</span></h2>
+    <p class="muted mono">${dateText(record.date)}</p>
+    <div class="panel scores">
+      ${record.sections.map((r, i) => `<div class="score">
+        <b>${SECTIONS[i].en} <span class="ui-hi" lang="hi">${SECTIONS[i].hi}</span></b>
+        <div class="bar" aria-hidden="true"><i style="width:${pct(r.correct, questionsIn(r.key).length)}"></i></div>
+        <span class="mono">${r.correct} of ${questionsIn(r.key).length} right · ${minSec(r.used)} of ${r.allowed / 60} min</span></div>`).join("")}
+      <div class="total mono">Total: ${correct} of ${QUESTIONS.length} right · ${minSec(used)} of ${allowed / 60} min</div>
+    </div>
+    <div class="row"><button class="primary" data-act="dashboard">${ui("See progress", "Pragati dekhein")}</button><button class="quiet" data-act="home">Home</button></div>
+    ${SECTIONS.map((s) => `<section class="gap-top"><h3>${s.en} <span class="ui-hi" lang="hi">${s.hi}</span></h3>
+      <ol class="review">${questionsIn(s.key).map((q, i) => reviewItem(q, record.questions[q.id], `Q${i + 1} · ${record.questions[q.id].seconds} s`)).join("")}</ol></section>`).join("")}`;
+}
+
+function reviewItem(q, given, label) {
+  const answered = given.choice !== null;
+  const isRight = given.choice === q.answer;
+  const tag = !answered ? `<span class="tag">Not answered <span lang="hi">Jawab nahi diya</span></span>`
+    : isRight ? `<span class="tag right">Right <span lang="hi">Sahi</span></span>` : `<span class="tag">Different answer <span lang="hi">Alag jawab</span></span>`;
+  return `<li>
+    <div class="row spread"><span class="muted mono note">${label}</span>${tag}</div>
+    ${q.passage ? `<p class="muted note">${q.passage}</p>` : ""}
+    <div class="q">${say(q)}</div>
+    <dl>
+      <dt>Your answer</dt><dd>${answered ? say(q.options[given.choice]) : `<span class="muted">Not answered</span>`}</dd>
+      ${isRight ? "" : `<dt>Right answer</dt><dd class="good">${say(q.options[q.answer])}</dd>`}
+    </dl>
+    <div class="solution">${solutionText(q)}</div>
+  </li>`;
+}
+
+// ---------- Screens: dashboard ----------
+
+function dashboardScreen() {
+  const rows = allAnswers();
+  const timed = rows.filter((r) => r.choice !== null);
+  const right = rows.filter((r) => r.correct).length;
+  const stats = topicStats(rows);
+  const next = stats.filter((s) => s.n >= ENOUGH).sort(byNeed).slice(0, 3);
+  const untried = stats.filter((s) => !s.n);
+  return `
+    <h2>Progress</h2>
+    <p class="lead">Every baseline check and practice answer saved in this browser. Baseline questions left blank count as not right and are left out of the time figures.</p>
+    ${rows.length ? `
+    <dl class="kpis">
+      <div><dd>${daysPractised(rows, 7)}</dd><dt>days practised, last 7</dt></div>
+      <div><dd>${daysPractised(rows, 30)}</dd><dt>days practised, last 30</dt></div>
+      <div><dd>${rows.length}</dd><dt>questions answered</dt></div>
+      <div><dd>${pct(right, rows.length)}</dd><dt>right overall (${right} of ${rows.length})</dt></div>
+      <div><dd>${timed.length ? Math.round(median(timed.map((r) => r.seconds))) : "–"} s</dd><dt>median time per question</dt></div>
+    </dl>
+    <section class="gap-top">
+      <h3>What to work on next</h3>
+      <p class="rule-line">Rule: the 3 topics with the lowest share right, among topics with at least ${ENOUGH} answers; ties go to the slower median time.</p>
+      ${next.length ? `<ol class="next">${next.map((s) => `<li><span><b>${s.en}</b>: ${s.right} of ${s.n} right, about ${Math.round(s.median ?? 0)} s per question. ${advice(s)}</span></li>`).join("")}</ol>`
+        : `<p>No topic has ${ENOUGH} answers yet. A few practice sets will fill this in.</p>`}
+      ${untried.length ? `<p class="note"><b>Not tried yet:</b> ${untried.map((t) => t.en).join(", ")}.</p>` : ""}
+    </section>
+    <section><h3>By topic</h3>${topicTable(stats)}</section>
+    <section><h3>Time per question</h3>${timeBlock(timed)}</section>` : `<p class="panel">Nothing saved yet. Finish a practice set or a baseline check and this page fills in.</p>`}
+    <section>${historyBlock()}</section>
+    <section>
+      <h3>Your data</h3>
+      <p class="muted note">The CSV has one row per question answered (baseline and practice). The backup holds everything and can be restored here or in another browser.</p>
+      <div class="row">
+        ${rows.length ? `<button data-act="csv">Download answers (CSV)</button><button data-act="backup">Download backup (JSON)</button>` : ""}
+        <button data-act="restore">Restore backup</button>
+        ${rows.length ? `<button class="quiet" data-act="delete">Delete all saved data</button>` : ""}
+      </div>
+    </section>`;
+}
+
+function advice(s) {
+  if (s.right / s.n < 0.5) return `Start with level ${s.level} sets.`;
+  if (s.median > SLOW) return "Mostly right but slow: repeat solved questions to build speed.";
+  return `Keep going at level ${s.level}.`;
+}
+
+function topicTable(stats) {
+  const order = (list) => [...list.filter((s) => s.n >= ENOUGH).sort(byNeed), ...list.filter((s) => s.n && s.n < ENOUGH), ...list.filter((s) => !s.n)];
+  const rightOf = (list) => list.filter((r) => r.correct).length;
+  return `
+    <p class="muted note">Spread: the line runs from fastest to slowest answer, the box holds the middle half, the orange tick is the median, the dotted line is the ${SLOW} s baseline pace. Scale 0 to 3 min.</p>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Topic</th><th class="num">Answered</th><th class="num">Right</th><th class="num">Median</th><th>Spread of seconds</th><th class="num">Last 10 vs 10 before</th><th class="num">Level</th></tr></thead>
+      <tbody>${SECTIONS.map((sec) => `<tr class="group"><th colspan="7">${sec.en}</th></tr>
+        ${order(stats.filter((s) => s.section === sec.key)).map((s) => `<tr>
+          <td>${s.en}</td>
+          <td class="num">${s.n}</td>
+          <td class="num">${!s.n ? "–" : s.n < ENOUGH ? `${s.right} of ${s.n}<span class="few">too few answers yet</span>` : `${s.right} of ${s.n} · ${pct(s.right, s.n)}`}</td>
+          <td class="num">${s.median === null ? "–" : `${Math.round(s.median)} s`}</td>
+          <td>${spread(s.secs)}</td>
+          <td class="num">${s.n >= 15 ? `${rightOf(s.before)} of ${s.before.length} → ${rightOf(s.recent)} of 10` : `<span class="few">${s.n ? "too few yet" : "–"}</span>`}</td>
+          <td class="num">${s.level}</td></tr>`).join("")}`).join("")}
+      </tbody>
+    </table></div>`;
+}
+
+function spread(secs) {
+  if (!secs.length) return "";
+  const x = (s) => (4 + (Math.min(s, 180) / 180) * 142).toFixed(1);
+  const [low, q1, mid, q3, high] = [0, 0.25, 0.5, 0.75, 1].map((p) => quantile(secs, p));
+  const r = Math.round;
+  return `<svg width="150" height="22" role="img" aria-label="Seconds: fastest ${r(low)}, middle half ${r(q1)} to ${r(q3)}, median ${r(mid)}, slowest ${r(high)}">
+    <line class="pace" x1="${x(SLOW)}" x2="${x(SLOW)}" y1="1" y2="21"/>
+    <line class="range" x1="${x(low)}" x2="${x(high)}" y1="11" y2="11"/>
+    <rect class="box" x="${x(q1)}" y="5" width="${Math.max(2, x(q3) - x(q1))}" height="12" rx="2"/>
+    <line class="median" x1="${x(mid)}" x2="${x(mid)}" y1="3" y2="19"/></svg>`;
+}
+
+function timeBlock(timed) {
+  const slowWrong = timed.filter((r) => !r.correct && r.seconds > SLOW);
+  const fastWrong = timed.filter((r) => !r.correct && r.seconds < FAST);
+  const different = timed.filter((r) => !r.correct).length;
+  const topTopics = (list) => {
+    const count = {};
+    list.forEach((r) => { count[r.topic] = (count[r.topic] || 0) + 1; });
+    return Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${TOPIC[k].en} (${n})`).join(", ") || "none";
+  };
+  const pattern = (r) => (r.correct ? "" : r.seconds > SLOW ? `<span class="tag mark">slow, different</span>` : r.seconds < FAST ? `<span class="tag">fast, different</span>` : "");
+  const slowest = [...timed].sort((a, b) => b.seconds - a.seconds).slice(0, 8);
+  return `
+    ${weeklyChart(timed)}
+    <div class="two gap-top">
+      <div class="panel"><b>Slow and different</b> <span class="muted note">over ${SLOW} s</span>
+        <p><span class="figure">${slowWrong.length}</span> of ${different} different answers</p>
+        <p class="note">She worked on it for a long time and the method did not land. Go through the worked solution together, step by step.</p>
+        <p class="note muted">Most in: ${topTopics(slowWrong)}</p></div>
+      <div class="panel"><b>Fast and different</b> <span class="muted note">under ${FAST} s</span>
+        <p><span class="figure">${fastWrong.length}</span> of ${different} different answers</p>
+        <p class="note">Likely a guess or a misread question. Read it twice before choosing.</p>
+        <p class="note muted">Most in: ${topTopics(fastWrong)}</p></div>
+    </div>
+    <h3 class="gap-top">Slowest answers</h3>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Question</th><th>Topic</th><th>Date</th><th class="num">Seconds</th><th>Result</th></tr></thead>
+      <tbody>${slowest.map((r) => {
+        const q = QUESTION.get(r.id);
+        return `<tr><td><div class="clip" title="${q ? q.en.replaceAll('"', "&quot;") : r.id}">${q ? q.en : r.id}</div></td>
+          <td>${TOPIC[r.topic].en}</td><td class="mono">${localDay(r.date)}</td><td class="num">${r.seconds}</td>
+          <td>${r.correct ? `<span class="tag right">right</span>` : pattern(r) || `<span class="tag">different</span>`}</td></tr>`;
+      }).join("")}</tbody>
+    </table></div>`;
+}
+
+function weeklyChart(timed) {
+  const weeks = new Map();
+  for (const r of timed) {
+    const monday = new Date(r.date);
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    const key = localDay(monday);
+    weeks.set(key, [...(weeks.get(key) || []), r.seconds]);
+  }
+  const list = [...weeks].sort((a, b) => a[0].localeCompare(b[0])).slice(-12).map(([week, secs]) => ({ week, secs, mid: median(secs) }));
+  const top = Math.max(SLOW * 1.2, ...list.map((w) => w.mid));
+  const y = (s) => 120 - (s / top) * 96;
+  const width = 48 + list.length * 64;
+  return `
+    <p class="muted note">Median seconds per question, by week (week starting Monday). The latest week is orange; n is the number of answers.</p>
+    <div class="table-scroll"><svg width="${width}" height="160" role="img" aria-label="Median seconds by week: ${list.map((w) => `${w.week} ${Math.round(w.mid)} s`).join(", ")}">
+      <line class="axis" x1="40" x2="${width}" y1="120" y2="120"/>
+      <line class="pace" x1="40" x2="${width}" y1="${y(SLOW)}" y2="${y(SLOW)}"/><text x="0" y="${y(SLOW) + 3}">${SLOW} s</text>
+      ${list.map((w, i) => {
+        const left = 52 + i * 64;
+        return `<rect class="col ${i === list.length - 1 ? "last" : ""}" x="${left}" y="${y(w.mid)}" width="36" height="${120 - y(w.mid)}" rx="2"/>
+          <text x="${left + 18}" y="${y(w.mid) - 5}" text-anchor="middle">${Math.round(w.mid)}</text>
+          <text x="${left + 18}" y="136" text-anchor="middle">${new Date(w.week + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</text>
+          <text x="${left + 18}" y="150" text-anchor="middle">n ${w.secs.length}</text>`;
+      }).join("")}
+    </svg></div>`;
+}
+
+function historyBlock() {
+  const list = loadHistory();
+  if (!list.length) return `<h3>Baseline checks</h3><p class="muted">None yet. Each finished baseline check appears here.</p>`;
+  const recent = list.slice(-12);
+  return `
+    <h3>Baseline checks</h3>
+    <p class="muted note">Questions right in each part, oldest on the left. The latest is orange.</p>
+    <div class="trend">${SECTIONS.map((s, si) => `<div class="panel"><b>${s.en}</b> <span class="ui-hi" lang="hi">${s.hi}</span>
+      <div class="bars" role="img" aria-label="${s.en}: ${recent.map((r) => r.sections[si].correct).join(", ")} right">
+        ${recent.map((r) => `<div style="height:${pct(r.sections[si].correct, questionsIn(s.key).length)}"><span>${r.sections[si].correct}</span></div>`).join("")}
+      </div></div>`).join("")}</div>
+    <div class="table-scroll gap-top"><table>
+      <thead><tr><th>Date</th>${SECTIONS.map((s) => `<th class="num">${s.en}</th>`).join("")}<th class="num">Total</th><th></th></tr></thead>
+      <tbody>${list.map((r, n) => ({ r, n })).reverse().map(({ r, n }) => `<tr><td class="mono">${dateText(r.date)}</td>
+        ${r.sections.map((x) => `<td class="num">${x.correct}/${questionsIn(x.key).length} · ${clock(x.used)}</td>`).join("")}
+        <td class="num">${rightIn(r)}/${QUESTIONS.length}</td>
+        <td><button class="quiet" data-act="view" data-i="${n}">View</button></td></tr>`).join("")}</tbody>
+    </table></div>
+    <p class="muted note">Each cell: questions right · minutes used.</p>`;
+}
+
+// ---------- Export and restore ----------
+
+function download(name, type, text) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type }));
+  link.download = name;
+  link.click();
+  // Revoking at once can cancel the download in some browsers.
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function answersCsv() {
+  const head = ["date", "mode", "set_started", "question_id", "section", "topic", "level", "chosen_option", "correct", "seconds"];
+  const rows = allAnswers().map((r) => [r.date, r.mode, r.set, r.id, r.section, r.topic, r.level ?? "",
+    r.choice === null ? "" : r.choice + 1, r.correct ? 1 : 0, r.seconds]);
+  return [head, ...rows].map((row) => row.join(",")).join("\n") + "\n";
+}
+
+// Merge rather than replace, so restoring or loading from the Sheet never loses anything made in this browser.
+function mergeIn(data) {
+  // Older backups were {history} or a bare list of attempts.
+  const history = (Array.isArray(data) ? data : data.history ?? []).map(cleanRecord);
+  const practice = (Array.isArray(data) ? [] : data.practice ?? []).map(cleanAnswer);
+  const before = loadHistory().length + loadPractice().length;
+  const byDate = new Map([...loadHistory(), ...history].map((r) => [r.date, r]));
+  const byAnswer = new Map([...loadPractice(), ...practice].map((a) => [`${a.date}|${a.id}`, a]));
+  localStorage.setItem(KEY_HISTORY, JSON.stringify([...byDate.values()].sort((a, b) => a.date.localeCompare(b.date))));
+  write(KEY_PRACTICE, [...byAnswer.values()].sort((a, b) => a.date.localeCompare(b.date)));
+  return { history, practice, added: byDate.size + byAnswer.size - before };
+}
+
+document.getElementById("restore-file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    const { history, practice, added } = mergeIn(data);
+    notice = `Backup read: ${history.length} baseline attempt(s) and ${practice.length} practice answer(s). ${added} added, ${history.length + practice.length - added} already here.`;
+  } catch {
+    notice = "That file could not be read as a backup from this page. Nothing was changed.";
+  }
+  goTo("dashboard");
+});
+
+document.addEventListener("change", (e) => {
+  if (e.target.id === "focus") localStorage.setItem("aptitude.focus", e.target.value);
+});
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  // A double click would otherwise press whatever the first click just put under the pointer.
+  if (!b || e.detail > 1) return;
+  const i = Number(b.dataset.i);
+  switch (b.dataset.act) {
+    case "lang":
+      lang = b.dataset.lang;
+      localStorage.setItem("aptitude.lang", lang);
+      render();
+      break;
+    case "practice": startPractice(document.getElementById("focus").value); break;
+    case "practice-again": startPractice(set.focus); break;
+    case "pick": pick(i); break;
+    case "check": check(); break;
+    case "next": nextQuestion(); break;
+    case "watch":
+      hideWatch = !hideWatch;
+      localStorage.setItem("aptitude.hideWatch", hideWatch ? "1" : "0");
+      render();
+      break;
+    case "begin":
+      attempt = { created: Date.now(), sec: 0, idx: 0, running: false, choice: {}, seconds: {}, used: [] };
+      saveAttempt(); render(); scrollTo(0, 0); break;
+    case "start-section":
+      if (attempt.running) break;
+      Object.assign(attempt, { running: true, idx: 0, startedAt: Date.now(), shownAt: Date.now(),
+        endsAt: Date.now() + SECTIONS[attempt.sec].minutes * 60000 });
+      saveAttempt(); render(); document.getElementById("question").focus(); break;
+    case "go": go(i); break;
+    case "choose": choose(i); break;
+    case "clear": choose(null); break;
+    case "end-early": {
+      const list = currentPart();
+      const done = list.filter((q) => attempt.choice[q.id] != null).length;
+      const nextPart = attempt.sec < SECTIONS.length - 1;
+      ask(`Finish <b>${SECTIONS[attempt.sec].en}</b> now? You have answered ${done} of ${list.length}. After this you cannot come back to this part.
+        <span class="hi" lang="hi">Kya yeh bhaag abhi poora karein? Aapne ${list.length} mein se ${done} answer diye hain. Iske baad is bhaag mein wapas nahin aa sakengi.</span>`,
+        ui(nextPart ? "Yes, finish part" : "Yes, see results", "Haan"), ui("Keep working", "Jaari rakhein"), endSection);
+      break;
+    }
+    case "home":
+      if (attempt) {
+        // Leaving mid-test throws the attempt away: a half-finished paper in the history would distort the trend.
+        ask(`Leave this test and go back home? This attempt will not be saved.
+          <span class="hi" lang="hi">Kya yeh test chhodkar home page par jaayein? Yeh attempt save nahin hoga.</span>`,
+          ui("Yes, leave", "Haan, chhodein"), ui("Keep working", "Jaari rakhein"),
+          () => { attempt = null; localStorage.removeItem(KEY_RUNNING); goTo("home"); });
+      } else if (set && !set.done) {
+        ask(`Leave this practice set? The answers you have already checked are saved.
+          <span class="hi" lang="hi">Kya yeh set chhod dein? Jo jawab aap jaanch chuki hain, woh save hain.</span>`,
+          ui("Yes, leave", "Haan, chhodein"), ui("Keep going", "Jaari rakhein"),
+          () => { dropSet(); goTo("home"); });
+      } else {
+        dropSet();
+        goTo("home");
+      }
+      break;
+    case "dashboard":
+      dropSet();
+      goTo("dashboard");
+      break;
+    case "view": viewing = i; goTo("results"); break;
+    case "csv": download("practice-check-answers.csv", "text/csv", answersCsv()); break;
+    case "backup":
+      download("practice-check-backup.json", "application/json", JSON.stringify({ version: 2, history: loadHistory(), practice: loadPractice() }, null, 2));
+      break;
+    case "restore": document.getElementById("restore-file").click(); break;
+    case "delete":
+      ask("Delete every saved baseline attempt and practice answer in this browser? Download a backup first if you may want them later.",
+        ui("Delete", "Mitayein"), ui("Cancel", "Rehne dein"), () => {
+          [KEY_HISTORY, KEY_PRACTICE, KEY_LAST_SET].forEach((k) => localStorage.removeItem(k));
+          goTo("dashboard");
+        });
+      break;
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (dialog.open || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.("select, input, textarea")) return;
+  const option = Number(e.key) - 1;
+  if (attempt?.running) {
+    const count = currentPart().length;
+    if (option >= 0 && option < 4) choose(option);
+    else if (e.key === "ArrowRight" && attempt.idx < count - 1) go(attempt.idx + 1);
+    else if (e.key === "ArrowLeft" && attempt.idx > 0) go(attempt.idx - 1);
+  } else if (set && !set.done) {
+    const answered = set.answers[set.ids[set.idx]];
+    if (!answered && option >= 0 && option < 4) pick(option);
+    else if (e.key === "Enter" && !e.target.closest("button")) answered ? nextQuestion() : check();
+    else if (e.key === "ArrowRight" && answered) nextQuestion();
+  }
+});
+
+render();
+// Pull what she saved on her other devices, then send the merged copy back.
+loadFromSheet().then(() => { if (!attempt?.running && !(set && !set.done)) render(); copyToDisk(); });

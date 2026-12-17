@@ -232,6 +232,103 @@ function topicStats(rows = allAnswers()) {
 // Lowest share right first; ties go to the slower median time.
 const byNeed = (a, b) => a.right / a.n - b.right / b.n || (b.median ?? 0) - (a.median ?? 0);
 
+// ---------- Game: journey, medals, weekly goal, fix-it stops ----------
+// Everything here is worked out from the saved answers, so it syncs and restores with them.
+
+// A Delhi to Kanyakumari yatra: each finished practice set moves her one stop. Stops 10, 20 and 30 are milestones.
+const ROUTE = ["Delhi", "Mathura", "Agra", "Gwalior", "Jhansi", "Bina", "Bhopal", "Itarsi", "Nagpur", "Wardha",
+  "Chandrapur", "Balharshah", "Ramagundam", "Warangal", "Vijayawada", "Ongole", "Nellore", "Chennai", "Katpadi", "Salem",
+  "Erode", "Coimbatore", "Palakkad", "Thrissur", "Ernakulam", "Kottayam", "Kollam", "Thiruvananthapuram", "Nagercoil", "Kanyakumari"];
+const FULL_SET = 5;   // a set counts as a stop once 5 of its questions are answered, so a set cut short still counts
+const WEEK_GOAL = 5;  // days a week; missing the other two never resets anything
+
+function setsDone() {
+  const count = {};
+  for (const a of loadPractice()) count[a.set] = (count[a.set] || 0) + 1;
+  return Object.values(count).filter((n) => n >= FULL_SET).length;
+}
+// Stop 1 is Delhi before any set; after Kanyakumari the next lap starts again from Delhi.
+function journey() {
+  const done = setsDone();
+  return { done, lap: Math.floor(done / ROUTE.length) + 1, at: done % ROUTE.length };
+}
+
+// A medal needs enough answers and a recent run of right ones, so one lucky set never earns it.
+function medal(s) {
+  const recent = s.recent.filter((r) => r.correct).length / (s.recent.length || 1);
+  if (s.n >= 15 && recent >= 0.9) return "gold";
+  if (s.n >= 10 && recent >= 0.7) return "silver";
+  if (s.n >= ENOUGH && s.right / s.n >= 0.5) return "bronze";
+  return "";
+}
+
+// Practice questions whose latest answer was different come back as fix-it stops.
+function fixIt() {
+  const history = {};
+  for (const a of loadPractice()) (history[a.id] ||= []).push(a.correct);
+  const open = Object.keys(history).filter((id) => !history[id].at(-1) && QUESTION.has(id));
+  const fixed = Object.keys(history).filter((id) => history[id].at(-1) && history[id].includes(false));
+  return { open, fixed };
+}
+
+// Weeks start on Monday. A week badge is any week with WEEK_GOAL days practised.
+function weekKey(date) {
+  const d = new Date(date);
+  d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return localDay(d);
+}
+function weekBadges(rows) {
+  const days = {};
+  for (const r of rows) (days[weekKey(r.date)] ||= new Set()).add(localDay(r.date));
+  return Object.values(days).filter((d) => d.size >= WEEK_GOAL).length;
+}
+
+// The route drawn as a snake, back and forth like a board game. Two drawings: 10 stops a row, and 5 for phones.
+function journeySvg(cols) {
+  const { at, lap } = journey();
+  const gap = 100, rowGap = cols === 10 ? 96 : 110, pad = 50;
+  const pos = ROUTE.map((_, i) => {
+    const row = Math.floor(i / cols), col = row % 2 ? cols - 1 - (i % cols) : i % cols;
+    return [pad + col * gap, pad + row * rowGap];
+  });
+  const rows = Math.ceil(ROUTE.length / cols);
+  const w = pad * 2 + (cols - 1) * gap, h = pad * 2 + (rows - 1) * rowGap + 20;
+  let path = `M${pos[0][0]} ${pos[0][1]}`;
+  pos.slice(1).forEach(([x, y], i) => {
+    const [px, py] = pos[i];
+    path += py === y ? ` L${x} ${y}` : ` C${px + (px > w / 2 ? 60 : -60)} ${py} ${x + (x > w / 2 ? 60 : -60)} ${y} ${x} ${y}`;
+  });
+  const passed = pos.slice(0, at + 1);
+  let travelled = `M${pos[0][0]} ${pos[0][1]}`;
+  passed.slice(1).forEach(([x, y], i) => {
+    const [px, py] = passed[i];
+    travelled += py === y ? ` L${x} ${y}` : ` C${px + (px > w / 2 ? 60 : -60)} ${py} ${x + (x > w / 2 ? 60 : -60)} ${y} ${x} ${y}`;
+  });
+  const label = (i) => i === at || i === 0 || (i + 1) % 10 === 0;
+  return `<svg class="route route-${cols}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Yatra: stop ${at + 1} of ${ROUTE.length}, ${ROUTE[at]}${lap > 1 ? `, lap ${lap}` : ""}">
+    <path class="track" d="${path}"/><path class="travelled" d="${travelled}"/>
+    ${pos.map(([x, y], i) => `<g class="halt ${i < at ? "passed" : i === at ? "here" : ""} ${(i + 1) % 10 === 0 ? "milestone" : ""}">
+      ${(i + 1) % 10 === 0 ? `<rect x="${x - 11}" y="${y - 11}" width="22" height="22" rx="5"/>` : `<circle cx="${x}" cy="${y}" r="${i === at ? 13 : 8}"/>`}
+      ${label(i) ? `<text x="${x}" y="${y + (i === at ? 36 : 30)}" text-anchor="middle">${ROUTE[i]}</text>` : ""}</g>`).join("")}
+  </svg>`;
+}
+
+function journeyBlock() {
+  const { at, lap, done } = journey();
+  const nextMilestone = Math.min(Math.ceil((at + 1) / 10) * 10, ROUTE.length);
+  const toGo = nextMilestone - 1 - at;
+  return `<div class="journey panel">
+    <div class="row spread journey-head">
+      <h3>${ui("Your yatra", "Aapki yatra")}</h3>
+      <p class="journey-at"><span class="num">${at + 1}</span>/${ROUTE.length} · <b>${ROUTE[at]}</b>${lap > 1 ? ` · lap ${lap}` : ""}</p>
+    </div>
+    ${journeySvg(10)}${journeySvg(5)}
+    <p class="muted note">${done ? `${done} set${done === 1 ? "" : "s"} done.` : "Finish a set to leave Delhi."} ${toGo > 0 ? `${toGo} more to reach ${ROUTE[nextMilestone - 1]}.` : at === ROUTE.length - 1 ? "Kanyakumari! The next set starts lap " + (lap + 1) + "." : `Next set: ${ROUTE[at + 1]}.`}
+      <span lang="hi">Har poora set ek station aage.</span></p>
+  </div>`;
+}
+
 // ---------- Practice sets ----------
 
 const hasBank = (topic) => BANK.some((q) => q.topic === topic);
@@ -248,6 +345,9 @@ function suggestedTopics() {
 function buildSet(focus) {
   const last = new Map(loadPractice().map((a) => [a.id, a])); // latest answer per question
   const levels = topicLevels();
+  // With nothing left to fix, a repair set falls back to the suggested topics.
+  const open = focus === "repair" ? fixIt().open : [];
+  if (open.length) return open.sort(() => Math.random() - 0.5).slice(0, SET_SIZE);
   let topics = suggestedTopics();
   if (focus.startsWith("section:")) topics = TOPICS.filter((t) => t.section === focus.slice(8) && hasBank(t.key)).map((t) => t.key);
   if (focus.startsWith("topic:")) topics = [focus.slice(6)];
@@ -276,7 +376,9 @@ function buildSet(focus) {
 function startPractice(focus) {
   const ids = buildSet(focus);
   if (!ids.length) return;
-  set = { id: new Date().toISOString(), focus, ids, idx: 0, answers: {}, picked: null, spent: 0, shownAt: Date.now(), done: false };
+  const open = new Set(fixIt().open);
+  set = { id: new Date().toISOString(), focus, ids, idx: 0, answers: {}, picked: null, spent: 0, shownAt: Date.now(), done: false,
+    repairs: ids.filter((id) => open.has(id)) };
   write(KEY_LAST_SET, ids);
   saveSet();
   render();
@@ -330,7 +432,9 @@ document.addEventListener("visibilitychange", () => {
 function focusOptions(focus) {
   const option = (value, label, ok = true) =>
     `<option value="${value}" ${value === focus ? "selected" : ""} ${ok ? "" : "disabled"}>${label}</option>`;
+  const repairs = fixIt().open.length;
   return option("suggested", lang === "en" ? "Suggested for you" : "Suggested for you · Aapke liye chune gaye") +
+    (repairs ? option("repair", `Fix-it stops (${repairs})`) : "") +
     SECTIONS.map((s) => `<optgroup label="${plain(s)}">
       ${option(`section:${s.key}`, `All of ${s.en}`, TOPICS.some((t) => t.section === s.key && hasBank(t.key)))}
       ${TOPICS.filter((t) => t.section === s.key).map((t) => option(`topic:${t.key}`, plain(t) + (hasBank(t.key) ? "" : " (no questions yet)"), hasBank(t.key))).join("")}
@@ -365,13 +469,47 @@ function homeScreen() {
         <div class="push"><button data-act="begin">${ui("Start baseline check", "Shuru karein")}</button></div>
       </div>
     </div>
+    ${fixItRow()}
+    <section>${journeyBlock()}</section>
     <p class="lead after">A short set most days helps more than a long one once a week. Nothing here is timed unless you choose the baseline check.
       <span class="hi" lang="hi">Roz ka chhota set, hafte mein ek lambe set se zyada madad karta hai. Baseline check ke alawa yahan koi countdown nahi hai.</span></p>
     <section>
-      <div class="row spread"><h3>${ui("Your network", "Aapka network")}</h3>
-        <button class="quiet" data-act="dashboard">${ui("See progress", "Pragati dekhein")}</button></div>
+      <div class="row spread"><h3>${ui("Your skills", "Aapke skills")}</h3>
+        <button class="quiet" data-act="dashboard">${ui("Full progress", "Poori pragati")}</button></div>
+      ${skillsBoard(topicStats(rows))}
+      <h3 class="gap-top">${ui("Your network", "Aapka network")}</h3>
       ${networkMap(topicStats(rows))}
     </section>`;
+}
+
+function fixItRow() {
+  const { open, fixed } = fixIt();
+  if (!open.length && !fixed.length) return "";
+  return `<div class="fixit row spread">
+    <p><b class="num">${open.length}</b> fix-it stop${open.length === 1 ? "" : "s"} waiting · <b class="num">${fixed.length}</b> fixed so far
+      <span class="hi" lang="hi">Jo pehle alag hua, usse dobara theek karein.</span></p>
+    ${open.length ? `<button data-act="repair">${ui("Fix them", "Theek karein")}</button>` : ""}
+  </div>`;
+}
+
+// One tile per section: share right, stations visited, medals, and its weakest visited station.
+function skillsBoard(stats) {
+  return `<div class="skills">${SECTIONS.map((sec) => {
+    const list = stats.filter((s) => s.section === sec.key);
+    const n = list.reduce((a, s) => a + s.n, 0), right = list.reduce((a, s) => a + s.right, 0);
+    const visited = list.filter((s) => s.n).length;
+    const won = { gold: 0, silver: 0, bronze: 0 };
+    list.forEach((s) => { const m = medal(s); if (m) won[m] += 1; });
+    const weakest = list.filter((s) => s.n >= 3 && s.right / s.n < 0.7).sort(byNeed)[0];
+    return `<div class="skill" style="--line: var(--l-${sec.key})">
+      <p class="line-name"><span class="bullet"></span>${sec.en} <span class="ui-hi" lang="hi">${sec.hi}</span></p>
+      <p class="skill-pct"><span class="num">${n ? pct(right, n) : "–"}</span> right <span class="muted">· ${n} answers</span></p>
+      <div class="meter" role="img" aria-label="${visited} of ${list.length} stations visited"><i style="width:${Math.round((visited / list.length) * 100)}%"></i></div>
+      <p class="note muted">${visited} of ${list.length} stations visited</p>
+      <p class="medals">${Object.entries(won).map(([m, c]) => `<span class="medal-${m}"><i></i>${c} ${m}</span>`).join("")}</p>
+      <p class="note">${weakest ? `Work on: <b>${weakest.en}</b> (${weakest.right} of ${weakest.n})` : visited ? "Every station with 3+ answers is at 70%+." : "Not started yet."}</p>
+    </div>`;
+  }).join("")}</div>`;
 }
 
 // The week as a line of 7 stops, Monday first; a stop fills on each day with at least one answer.
@@ -387,8 +525,12 @@ function weekLine(rows) {
     return { day: localDay(d), name: d.toLocaleDateString("en-GB", { weekday: "short" }) };
   });
   const count = days.filter((d) => ridden.has(d.day)).length;
+  const badges = weekBadges(rows);
   return `<div class="week">
-    <p class="week-count"><span class="num">${count}</span> of 7 days this week <span class="ui-hi" lang="hi">is hafte</span></p>
+    <p class="week-count"><span class="num">${Math.min(count, WEEK_GOAL)}</span>/${WEEK_GOAL} days for this week's badge
+      ${count >= WEEK_GOAL ? `<span class="badge">earned</span>` : ""}
+      <span class="ui-hi" lang="hi">Hafte mein ${WEEK_GOAL} din</span>
+      ${badges ? `<span class="badges">${badges} week badge${badges === 1 ? "" : "s"}</span>` : ""}</p>
     <ol class="week-line" aria-label="Days practised this week: ${count} of 7">
       ${days.map((d) => `<li class="${ridden.has(d.day) ? "ridden" : ""} ${d.day === today ? "today" : ""}" ${d.day > today ? 'data-later=""' : ""}><span>${d.name}</span></li>`).join("")}
     </ol></div>`;
@@ -404,13 +546,15 @@ function networkMap(stats) {
       <p class="line-name"><span class="bullet"></span>${sec.en} line <span class="ui-hi" lang="hi">${sec.hi}</span></p>
       <ol>${stops.map((s) => {
         const state = !s.n ? "unvisited" : s.n < ENOUGH ? "visited" : s.right / s.n >= 0.7 ? "strong" : "working";
-        const detail = !s.n ? "not yet" : `${s.right} of ${s.n} right`;
-        return `<li class="stop ${state} ${next.has(s.key) ? "is-next" : ""}"><span class="dot"></span>
+        const won = medal(s);
+        const detail = !s.n ? "not yet" : `${won ? `${won} · ` : ""}${s.right} of ${s.n} right`;
+        return `<li class="stop ${state} ${won ? `medal-${won}` : ""} ${next.has(s.key) ? "is-next" : ""}"><span class="dot"></span>
           <span class="stop-name">${s.en}${next.has(s.key) ? ` <em class="next-tag">next</em>` : ""}</span>
           <span class="stop-detail">${detail}</span></li>`;
       }).join("")}</ol></div>`;
   }).join("")}</div>
-  <p class="map-key muted note"><span class="k strong"></span>70%+ right <span class="k working"></span>needs work <span class="k visited"></span>under ${ENOUGH} answers <span class="k unvisited"></span>not yet</p>`;
+  <p class="map-key muted note"><span class="k strong"></span>70%+ right <span class="k working"></span>needs work <span class="k visited"></span>under ${ENOUGH} answers <span class="k unvisited"></span>not yet</p>
+  <p class="map-key muted note"><span class="k medal-bronze"></span>bronze: ${ENOUGH}+ answers, half right <span class="k medal-silver"></span>silver: 7 of last 10 <span class="k medal-gold"></span>gold: 9 of last 10, 15+ answers</p>`;
 }
 
 function daysPractised(rows, days) {
@@ -467,6 +611,7 @@ function summaryScreen() {
   const again = items.filter((x) => x.given.choice !== x.q.answer || x.given.seconds > SLOW);
   return `
     <h2>Set finished<span class="hi" lang="hi">Set poora hua</span></h2>
+    ${arrival(items, right)}
     <div class="panel gap-top"><dl class="facts">
       <div><dd>${right} of ${items.length}</dd><dt>right</dt></div>
       <div><dd>${minSec(secs.reduce((a, b) => a + b, 0))}</dd><dt>total time</dt></div>
@@ -483,6 +628,18 @@ function summaryScreen() {
       ${again.length ? `<ol class="review">${again.map((x) => reviewItem(x.q, x.given, `${plain(TOPIC[x.q.topic])} · ${x.given.seconds} s`)).join("")}</ol>`
         : `<p>Nothing this time: every answer was right and under ${SLOW} s.</p>`}
     </section>`;
+}
+
+function arrival(items, right) {
+  const { at, lap } = journey();
+  const counted = Object.keys(set.answers).length >= FULL_SET;
+  const fixed = (set.repairs || []).filter((id) => set.answers[id]?.choice === QUESTION.get(id).answer).length;
+  return `<div class="arrival panel">
+    <p class="arrive-line">${counted ? `Arrived at <b>${ROUTE[at]}</b>` : "Answer 5 or more to move a stop"}<span class="hi" lang="hi">${counted ? `${ROUTE[at]} pahunch gayi` : "5 ya zyada jawab = ek station"}</span></p>
+    <p class="arrive-facts"><span><b class="num">${at + 1}</b>/${ROUTE.length} stop${lap > 1 ? `, lap ${lap}` : ""}</span>
+      <span><b class="num">${right}</b>/${items.length} right</span>
+      ${fixed ? `<span><b class="num">${fixed}</b> fixed</span>` : ""}</p>
+  </div>`;
 }
 
 // ---------- Screens: baseline ----------
@@ -863,6 +1020,7 @@ document.addEventListener("click", (e) => {
       break;
     case "practice": startPractice(document.getElementById("focus").value); break;
     case "practice-again": startPractice(set.focus); break;
+    case "repair": startPractice("repair"); break;
     case "pick": pick(i); break;
     case "check": check(); break;
     case "next": nextQuestion(); break;

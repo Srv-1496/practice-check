@@ -80,7 +80,11 @@ let viewing = null;    // index of the baseline attempt shown on the results scr
 let notice = "";
 let reveal = localStorage.getItem("aptitude.reveal") === "end" ? "end" : "each"; // practice: answers after each question or at the end
 let allTopics = false;
-let showLooks = false; // the then-and-now panel, opened by tapping her // the topic table shows only topics with enough answers until she asks for all
+let showLooks = false;
+let learnTopic = localStorage.getItem("aptitude.learn") || "percentages";
+let paceMark = 0; // how many 30-second marks the current question has passed, so each one blinks once
+// Target seconds per question for a topic, from its lesson; the baseline pace if a lesson is missing.
+const paceOf = (topic) => (typeof LESSONS !== "undefined" && LESSONS[topic]?.pace) || SLOW; // the then-and-now panel, opened by tapping her // the topic table shows only topics with enough answers until she asks for all
 
 let attempt = read(KEY_RUNNING, null);
 if (!(attempt && attempt.sec >= 0 && attempt.sec < SECTIONS.length && attempt.choice && attempt.seconds && Array.isArray(attempt.used))) attempt = null;
@@ -124,18 +128,22 @@ function ask(message, yes, no, onYes) {
 }
 
 function render() {
+  paceMark = set && !set.done ? Math.floor(elapsed() / 30) : 0;
   document.querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.lang === lang));
   document.body.dataset.lang = lang;
   const busy = attempt || (set && !set.done);
   const atHome = !attempt && !set && screen === "home";
   document.getElementById("nav-home").setAttribute("aria-current", atHome ? "page" : "false");
   document.getElementById("nav-progress").hidden = Boolean(busy);
+  document.getElementById("nav-learn").hidden = Boolean(busy);
+  document.getElementById("nav-learn").setAttribute("aria-current", !busy && !set && screen === "learn" ? "page" : "false");
   document.getElementById("nav-progress").setAttribute("aria-current", !busy && !set && screen === "dashboard" ? "page" : "false");
   let body;
   if (attempt) body = attempt.running ? questionScreen() : readyScreen();
   else if (set) body = set.done ? summaryScreen() : practiceScreen();
   else if (screen === "results" && loadHistory()[viewing]) body = resultsScreen(loadHistory()[viewing]);
   else if (screen === "dashboard") body = dashboardScreen();
+  else if (screen === "learn") body = learnScreen();
   else body = homeScreen();
   app.innerHTML = (notice ? `<p class="panel notice" role="status">${notice}</p>` : "") + body;
   // On a phone, table rows become cards; each cell shows its column name from this label.
@@ -937,8 +945,10 @@ function practiceScreen() {
         <span class="muted note">Question ${set.idx + 1} of ${total} · ${set.adaptive ? "adaptive · " : ""}${set.mode === "assess" ? `${SECTIONS.find((x) => x.key === q.section).en} · ` : ""}${plain(TOPIC[q.topic])}${set.mode === "assess" ? "" : ` · level ${q.level}`}</span></div>
       <div class="row">
         ${set.endsAt ? `<span class="watch" id="countdown" role="timer" aria-label="Time left">${clock(Math.max(0, Math.ceil((set.endsAt - Date.now()) / 1000)))}</span>`
-        : `<span class="watch quietly" id="watch" role="timer" aria-label="Time on this question" ${hideWatch ? "hidden" : ""}>${clock(given ? given.seconds : elapsed())}</span>
-        <button class="quiet" data-act="watch">${hideWatch ? "Show time" : "Hide time"}</button>`}
+        : ""}
+        <span class="watch pace ${(given ? given.seconds : elapsed()) > paceOf(q.topic) ? "over" : ""}" id="watch" role="timer" data-pace="${paceOf(q.topic)}"
+          aria-label="Time on this question, target ${paceOf(q.topic)} seconds" ${hideWatch ? "hidden" : ""}>${clock(given ? given.seconds : elapsed())}<small> / ${clock(paceOf(q.topic))}</small></span>
+        ${set.endsAt ? "" : `<button class="quiet" data-act="watch">${hideWatch ? "Show time" : "Hide time"}</button>`}
       </div>
     </div>
     <ol class="steps" aria-hidden="true">${Array.from({ length: total }, (_, i) => `<li class="${set.answers[set.ids[i]] ? "done" : i === set.idx ? "now" : ""}"></li>`).join("")}</ol>
@@ -1002,7 +1012,8 @@ function answerCard(q, given, n, showPassage) {
   const right = given.choice === q.answer;
   const answered = given.choice !== null && given.choice !== undefined;
   return `<li class="answer ${right ? "is-right" : "is-miss"}" id="a${n}">
-    <div class="answer-head"><span class="a-num">${n}</span><span class="muted note">${plain(TOPIC[q.topic])} · ${given.seconds} s</span>
+    <div class="answer-head"><span class="a-num">${n}</span><span class="muted note">${plain(TOPIC[q.topic])} ·
+      <span class="${given.seconds > paceOf(q.topic) ? "slow-time" : "ok-time"}">${given.seconds} s</span> of ${paceOf(q.topic)} s target</span>
       <span class="tag ${right ? "right" : "mark"}">${right ? "Right" : answered ? "Different answer" : "Not answered"}</span></div>
     ${showPassage ? `<div class="panel passage"><span class="label">Passage <span lang="hi">Paath</span></span>${q.passage}</div>` : ""}
     <p class="a-q">${say(q)}</p>
@@ -1011,6 +1022,7 @@ function answerCard(q, given, n, showPassage) {
       ${right ? "" : `<p class="a-row a-good"><span class="a-label">Correct answer</span><span>${q.answer + 1}. ${say(q.options[q.answer])}</span></p>`}
     </div>
     <div class="solution"><span class="a-label">How to get it</span>${solutionText(q)}</div>
+    ${right ? "" : `<button class="quiet learn-link" data-act="learn" data-k="${q.topic}">Learn ${TOPIC[q.topic].en}</button>`}
   </li>`;
 }
 
@@ -1158,9 +1170,21 @@ function tick() {
       countdown.textContent = clock(Math.ceil(left));
       countdown.classList.toggle("last-minute", left <= 60);
     }
-  } else if (set && !set.done && !set.answers[set.ids[set.idx]]) {
+  }
+  if (set && !set.done && !set.answers[set.ids[set.idx]]) {
     const watch = document.getElementById("watch");
-    if (watch) watch.textContent = clock(elapsed());
+    if (!watch) return;
+    const seconds = elapsed(), pace = Number(watch.dataset.pace);
+    watch.firstChild.textContent = clock(seconds);
+    watch.classList.toggle("over", seconds > pace);
+    // A red blink at every 30 seconds, so she feels the time passing without looking.
+    const mark = Math.floor(seconds / 30);
+    if (mark > paceMark) {
+      paceMark = mark;
+      watch.classList.remove("ping");
+      void watch.offsetWidth;
+      watch.classList.add("ping");
+    }
   }
 }
 setInterval(tick, 500);
@@ -1201,6 +1225,33 @@ function reviewItem(q, given, label) {
   </li>`;
 }
 
+// ---------- Screens: learn ----------
+
+// One short lesson per topic, picked from chips grouped by part; the button practises just that topic.
+function learnScreen() {
+  const lesson = LESSONS[learnTopic] || LESSONS.percentages;
+  const topic = TOPIC[learnTopic];
+  const s = topicStats().find((x) => x.key === learnTopic);
+  return `<h2>Learn<span class="hi" lang="hi">Seekhein</span></h2>
+    <p class="lead">A short lesson for each topic before you practise it.</p>
+    <div class="learn-pick">${SECTIONS.map((sec) => `<div class="learn-group" style="--line: var(--l-${sec.key})"><p class="line-name"><span class="bullet"></span>${sec.en}</p>
+      <div class="chips">${TOPICS.filter((t) => t.section === sec.key).map((t) => `<button class="chip" data-act="learn" data-k="${t.key}" aria-pressed="${t.key === learnTopic}">${t.en}</button>`).join("")}</div></div>`).join("")}</div>
+    <article class="lesson panel" style="--line: var(--l-${topic.section})">
+      <div class="row spread"><h3>${topic.en}<span class="ui-hi" lang="hi">${topic.hi}</span></h3>
+        <span class="note muted">Target: about ${lesson.pace} s a question</span></div>
+      <p class="lesson-idea">${lesson.idea}<span class="hi" lang="hi">${lesson.hi}</span></p>
+      <div class="lesson-cols">
+        <div><p class="a-label">How to do it</p><ol class="lesson-steps">${lesson.method.map((m) => `<li>${m}</li>`).join("")}</ol></div>
+        <div class="lesson-example"><p class="a-label">Worked example</p><p><b>${lesson.example[0]}</b></p>${lesson.example.slice(1).map((m) => `<p>${m}</p>`).join("")}</div>
+      </div>
+      <p class="lesson-trap"><span class="a-label">Watch out</span>${lesson.trap}</p>
+      <div class="row spread">
+        <p class="note muted">${s && s.n ? `Her record: ${s.right} of ${s.n} right, about ${Math.round(s.median ?? 0)} s a question.` : "Not practised yet."}</p>
+        ${hasBank(learnTopic) ? `<button class="primary" data-act="learn-practise">${ui(`Practise ${topic.en}`, "Abhyaas karein")}</button>` : ""}
+      </div>
+    </article>`;
+}
+
 // ---------- Screens: dashboard ----------
 
 function dashboardScreen() {
@@ -1236,6 +1287,7 @@ function dashboardScreen() {
     </table></div></section>` : ""}
     <section><h3>Network</h3>${networkMap(stats)}</section>
     <section><h3>By topic</h3>${topicTable(stats)}</section>
+    <section><h3>Time by question type</h3>${paceTable(timed)}</section>
     <section><h3>Time per question</h3>${timeBlock(timed)}</section>` : `<p class="panel">Nothing saved yet. Finish a practice set or a baseline check and this page fills in.</p>`}
     <section>${historyBlock()}</section>
     <details class="data">
@@ -1288,6 +1340,32 @@ function spread(secs) {
     <line class="range" x1="${x(low)}" x2="${x(high)}" y1="11" y2="11"/>
     <rect class="box" x="${x(q1)}" y="5" width="${Math.max(2, x(q3) - x(q1))}" height="12" rx="2"/>
     <line class="median" x1="${x(mid)}" x2="${x(mid)}" y1="3" y2="19"/></svg>`;
+}
+
+// For each topic: the median time against its target, how often she is inside the target,
+// and whether the answers inside the target are more often right than the slow ones.
+function paceTable(timed) {
+  const rows = TOPICS.map((t) => {
+    const mine = timed.filter((r) => r.topic === t.key);
+    const pace = paceOf(t.key);
+    const onTime = mine.filter((r) => r.seconds <= pace), slow = mine.filter((r) => r.seconds > pace);
+    const share = (list) => (list.length ? pct(list.filter((r) => r.correct).length, list.length) : "–");
+    return { t, n: mine.length, pace, mid: median(mine.map((r) => r.seconds)), onTime, slow, share };
+  }).filter((r) => r.n >= 3).sort((a, b) => b.mid / b.pace - a.mid / a.pace);
+  if (!rows.length) return `<p class="muted">Needs 3 timed answers in a topic before it shows here.</p>`;
+  const worst = rows[0];
+  return `<p class="note">Slowest against its target: <b>${worst.t.en}</b>, about ${Math.round(worst.mid)} s a question against ${worst.pace} s.
+      ${worst.slow.length && worst.onTime.length ? `Inside the target she gets ${worst.share(worst.onTime)} right, over it ${worst.share(worst.slow)}.` : ""}</p>
+    <ul class="pace-rows">${rows.map((r) => {
+      const width = Math.min(100, (r.mid / (r.pace * 2)) * 100);
+      return `<li style="--line: var(--l-${r.t.section})">
+        <span class="pace-name"><b>${r.t.en}</b><span class="note muted">${r.n} answers · ${pct(r.onTime.length, r.n)} inside ${r.pace} s</span></span>
+        <span class="pace-bar" role="img" aria-label="Median ${Math.round(r.mid)} seconds, target ${r.pace}"><i class="${r.mid > r.pace ? "over" : ""}" style="width:${width}%"></i><em></em></span>
+        <span class="pace-num num ${r.mid > r.pace ? "slow-time" : ""}">${Math.round(r.mid)} s</span>
+        <span class="note muted pace-right">right: ${r.share(r.onTime)} on time · ${r.share(r.slow)} slow</span>
+      </li>`;
+    }).join("")}</ul>
+    <p class="muted note">The mark on each bar is the target time; the bar is the median. Targets come from the Learn tab.</p>`;
 }
 
 function timeBlock(timed) {
@@ -1489,6 +1567,12 @@ document.addEventListener("click", (e) => {
       dropSet();
       goTo("dashboard");
       break;
+    case "learn":
+      dropSet();
+      if (b.dataset.k) { learnTopic = b.dataset.k; localStorage.setItem("aptitude.learn", learnTopic); }
+      goTo("learn");
+      break;
+    case "learn-practise": startPractice(`topic:${learnTopic}`); break;
     case "view": viewing = i; goTo("results"); break;
     case "topics": allTopics = !allTopics; render(); break;
     case "csv": download("practice-check-answers.csv", "text/csv", answersCsv()); break;

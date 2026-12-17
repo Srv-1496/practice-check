@@ -23,6 +23,13 @@ function setup() {
     "=QUERY(Answers!A:I,\"select E, count(H), avg(H), max(F) where C = 'practice' group by E order by avg(H) " +
     "label E 'Topic', count(H) 'Answered', avg(H) 'Accuracy', max(F) 'Top level'\",1)");
   dash.getRange("H:H").setNumberFormat("0%");
+  // Below the chart, in its own columns, so it never overlaps the topic table above or changes its formats.
+  dash.getRange("K24").setValue("Time by topic, slowest first (seconds)").setFontWeight("bold");
+  dash.getRange("K25").setFormula(
+    "=QUERY(Answers!A:I,\"select E, avg(I), max(I), count(I), avg(H) where I > 0 group by E order by avg(I) desc " +
+    "label E 'Topic', avg(I) 'Avg seconds', max(I) 'Slowest', count(I) 'Answered', avg(H) 'Accuracy'\",1)");
+  dash.getRange("L:N").setNumberFormat("0");
+  dash.getRange("O:O").setNumberFormat("0%");
   dash.getCharts().forEach((c) => dash.removeChart(c));
   dash.insertChart(dash.newChart().asColumnChart()
     .addRange(dash.getRange("A2:A60")).addRange(dash.getRange("C2:C60"))

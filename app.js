@@ -8,6 +8,8 @@ const SLOW = 90;   // the baseline paper gives 15 minutes for 10 questions, so 9
 const FAST = 20;   // a different answer in under 20 s reads as a guess rather than a worked attempt
 const ENOUGH = 5;  // fewer answers than this in a topic say nothing about it yet
 const SET_SIZE = 10;
+const ASSESS_PER_SECTION = 5; // the assessment takes 5 from each part
+const ASSESS_MINUTES = 15;
 
 const BANK = [
   ...(typeof BANK_ARITHMETIC !== "undefined" ? BANK_ARITHMETIC : []),
@@ -76,6 +78,7 @@ let hideWatch = localStorage.getItem("aptitude.hideWatch") === "1";
 let screen = "home";   // home, dashboard or results, when no test or set is running
 let viewing = null;    // index of the baseline attempt shown on the results screen
 let notice = "";
+let reveal = localStorage.getItem("aptitude.reveal") === "end" ? "end" : "each"; // practice: answers after each question or at the end
 let allTopics = false; // the topic table shows only topics with enough answers until she asks for all
 
 let attempt = read(KEY_RUNNING, null);
@@ -342,54 +345,86 @@ function journeySvg(cols) {
     ${pos.map(([x, y], i) => `<g class="halt ${i < at ? "passed" : i === at ? "here" : ""} ${(i + 1) % 10 === 0 ? "milestone" : ""}">
       ${(i + 1) % 10 === 0 ? `<rect x="${x - 11}" y="${y - 11}" width="22" height="22" rx="5"/>` : `<circle cx="${x}" cy="${y}" r="${i === at ? 13 : 8}"/>`}
       ${label(i) ? `<text x="${x}" y="${y + (i === at ? 36 : 30)}" text-anchor="middle">${ROUTE[i].place}</text>` : ""}</g>`).join("")}
-    <g transform="translate(${hx - 22} ${hy - 58})"><g class="traveller" style="--dx: ${px - hx}px; --dy: ${py - hy}px">${pixelSprite(journey().done, 2.2).replace('<svg class="sprite"', '<svg class="sprite" x="0" y="0"')}</g></g>
+    <g transform="translate(${hx - 30} ${hy - 76})"><g class="traveller" style="--dx: ${px - hx}px; --dy: ${py - hy}px">${avatar(journey().done, 60, 'x="0" y="0"')}</g></g>
   </svg>`;
 }
 
-// Her character in pixel art: a 20 x 24 grid, one letter per pixel. Gear she unlocks paints over it.
-const SPRITE = [
-  "........HHHH........", "......HHHHHHHH......", ".....HHHHHHHHHH.....", ".....HHSSSSSSHH.....",
-  ".....HSSSSSSSSH.....", ".....HSESSSSESHH....", ".....HSSSSSSSSHHH...", "......SSSMMSSS.HHH..",
-  ".......SSSSSS...HH..", "........SSSS.....H..", "......DDDDDDDD......", ".....DDDDDDDDDD.....",
-  "....SDDDDDDDDDDS....", "....SDDDDDDDDDDS....", "....SdDDDDDDDDdS....", "....SdDDDDDDDDdS....",
-  ".....DDDDDDDDDD.....", "....DDDDDDDDDDDD....", "....dddddddddddd....", "......LL....LL......",
-  "......LL....LL......", "......LL....LL......", ".....OOO....OOO.....", ".....OOO....OOO.....",
-];
-// Each piece: sets needed, name, what it is for, and the pixels it paints ([row, column, letters]; "." keeps what is there).
-// "behind" pieces only fill empty pixels, so the backpack sits behind her.
+// Her character: a smooth illustrated traveller. Every 2 sets she gets one new thing, drawn on her.
 const GEAR_UP = [
-  { at: 0, name: "Backpack", why: "everything starts with a bag", behind: true, px: [[10, 3, "B"], [11, 2, "BB"], [12, 2, "BB"], [13, 2, "BB"], [14, 2, "BB"], [15, 3, "B"]] },
-  { at: 2, name: "Sunglasses", why: "for Goa sun", px: [[4, 6, "GGG..GGG"], [5, 6, "GGG..GGG"]] },
-  { at: 4, name: "White sneakers", why: "for long walks in Jaipur", shoes: ["#F4F1EE", "#C9C2CC"] },
-  { at: 6, name: "Camera", why: "for Ladakh's blue lakes", px: [[11, 8, "kk"], [12, 8, "CCCC"], [13, 8, "CccC"]] },
-  { at: 8, name: "Summer dress", why: "for the beaches ahead", dress: ["#F28DB2", "#D2678F"], px: [[14, 8, "f"], [16, 12, "f"], [17, 7, "f"]] },
-  { at: 10, name: "Sun hat", why: "Maldives milestone", px: [[0, 7, "TTTTTT"], [1, 5, "TTTTTTTTTT"], [2, 3, "TTTbbbbbbbbTTT"]] },
-  { at: 12, name: "Selfie stick", why: "for Phi Phi photos", px: [[0, 16, "PP"], [1, 16, "Pp"], [2, 16, "PP"], [3, 16, "K"], [4, 16, "K"], [5, 16, "K"], [6, 16, "K"], [7, 16, "K"], [8, 16, "K"], [9, 16, "K"], [10, 16, "K"], [11, 16, "K"], [12, 15, "SK"]] },
-  { at: 14, name: "Makeup kit", why: "ready for every photo", px: [[7, 9, "RR"], [18, 1, "QQQ"], [19, 1, "QqQ"]] },
-  { at: 17, name: "iPhone", why: "maps, tickets and reels", px: [[12, 2, "PP"], [13, 2, "Pp"], [14, 2, "Pp"], [15, 2, "PP"]] },
-  { at: 20, name: "Suitcase", why: "Bali milestone: the long trips start", px: [[15, 18, "U"], [16, 17, "UUU"], [17, 17, "UVU"], [18, 17, "UUU"], [19, 17, "UVU"], [20, 17, "UUU"], [21, 17, "UUU"], [22, 17, "w.w"]] },
-  { at: 23, name: "Designer bag", why: "Dubai shopping", px: [[13, 15, "Y"], [14, 15, "YY"], [15, 15, "YY"]] },
-  { at: 26, name: "Winter coat and scarf", why: "Europe gets cold", dress: ["#C89B6D", "#9F7650"], px: [[10, 6, "rrrrrrrr"], [11, 7, "r"]] },
-  { at: 30, name: "Globetrotter crown", why: "the whole trip, done", px: [[0, 6, "Z.ZZ.Z"]] },
+  { at: 0, key: "backpack", name: "Backpack", why: "every trip starts with a bag" },
+  { at: 2, key: "shades", name: "Sunglasses", why: "for the Mysore sun" },
+  { at: 4, key: "sneakers", name: "White sneakers", why: "for long walks in Goa" },
+  { at: 6, key: "camera", name: "Camera", why: "for Jaipur's pink walls" },
+  { at: 8, key: "dress", name: "Summer dress", why: "for the beaches ahead" },
+  { at: 10, key: "hat", name: "Sun hat", why: "Maldives milestone", big: true },
+  { at: 12, key: "selfie", name: "Selfie stick", why: "for Phuket photos" },
+  { at: 14, key: "makeup", name: "Makeup kit", why: "ready for every photo" },
+  { at: 16, key: "jhumka", name: "Jhumka earrings", why: "a little sparkle" },
+  { at: 18, key: "phone", name: "iPhone", why: "maps, tickets and reels" },
+  { at: 20, key: "suitcase", name: "Suitcase", why: "Bali milestone: the long trips start", big: true },
+  { at: 22, key: "flower", name: "Flower hair clip", why: "a frangipani from Bali" },
+  { at: 24, key: "bag", name: "Designer bag", why: "Dubai shopping" },
+  { at: 26, key: "coat", name: "Winter coat and scarf", why: "Europe gets cold" },
+  { at: 28, key: "boots", name: "Ankle boots", why: "for Scottish hills" },
+  { at: 30, key: "crown", name: "Globetrotter crown", why: "the whole trip, done", big: true },
 ];
-const PIXEL = { H: "#2E2228", S: "#D9A07A", E: "#1A1418", M: "#B5524F", L: "#C98E68", B: "#8B78DD", G: "#1E1A22", g: "#1E1A22",
-  C: "#2B2B33", c: "#9FC3DA", k: "#2B2B33", f: "#FFF3A8", T: "#E9C77B", b: "#E8673F", P: "#1E1E24", p: "#8FD3FF", K: "#9A93A0",
-  R: "#D9536E", Q: "#F39AB6", q: "#FFFFFF", U: "#8B78DD", V: "#6B59BD", w: "#26212B", Y: "#C99A3E", r: "#D9536E", Z: "#F2C230" };
-
 const gearFor = (done) => GEAR_UP.filter((g) => g.at <= done);
+let avatarCount = 0;
 
-function pixelSprite(done, size) {
-  const grid = SPRITE.map((row) => row.split(""));
-  const colours = { ...PIXEL, D: "#E8673F", d: "#C0502F", O: "#7A4A2E" };
-  for (const g of gearFor(done)) {
-    if (g.dress) [colours.D, colours.d] = g.dress;
-    if (g.shoes) colours.O = g.shoes[0];
-    for (const [r, c, letters] of g.px || []) {
-      [...letters].forEach((ch, i) => { if (ch !== "." && (!g.behind || grid[r][c + i] === ".")) grid[r][c + i] = ch; });
-    }
-  }
-  const rects = grid.flatMap((row, y) => row.map((ch, x) => (ch === "." ? "" : `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${colours[ch]}"/>`))).join("");
-  return `<svg class="sprite" viewBox="0 0 20 24" width="${size * 20}" height="${size * 24}" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+// Drawn on a 120 x 160 canvas, back to front: things behind her, legs, outfit, arms, head, face, then what she wears on top.
+function avatar(done, width, place = "") {
+  const has = new Set(gearFor(done).map((g) => g.key));
+  const id = `av${++avatarCount}`;
+  const outfit = has.has("coat") ? ["#D7AE7E", "#B58758"] : has.has("dress") ? ["#F7A9C7", "#E27BA3"] : ["#F38B66", "#DE5F3E"];
+  const skin = "#F2C7A9", skinDark = "#E5AC88", hair = "#3B2A33";
+  const sleeve = has.has("coat") ? outfit[1] : skin;
+  const shoes = has.has("boots")
+    ? `<rect x="46" y="134" width="13" height="14" rx="4" fill="#5A3A2A"/><rect x="61" y="134" width="13" height="14" rx="4" fill="#5A3A2A"/>`
+    : has.has("sneakers")
+      ? `<ellipse cx="52.5" cy="146" rx="8" ry="4.6" fill="#FFFFFF"/><ellipse cx="67.5" cy="146" rx="8" ry="4.6" fill="#FFFFFF"/><path d="M45 147.5h15M60 147.5h15" stroke="#C9C2CC" stroke-width="1.6"/>`
+      : `<ellipse cx="52.5" cy="146" rx="7.5" ry="4.2" fill="#7A4A2E"/><ellipse cx="67.5" cy="146" rx="7.5" ry="4.2" fill="#7A4A2E"/>`;
+  return `<svg class="avatar" viewBox="0 0 120 160" width="${width}" height="${Math.round(width * 4 / 3)}" ${place} aria-hidden="true">
+  <defs>
+    <linearGradient id="${id}s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F8D6BE"/><stop offset="1" stop-color="${skin}"/></linearGradient>
+    <linearGradient id="${id}o" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${outfit[0]}"/><stop offset="1" stop-color="${outfit[1]}"/></linearGradient>
+  </defs>
+  <ellipse cx="60" cy="150" rx="34" ry="5" fill="rgb(70 45 80 / .16)"/>
+  ${has.has("suitcase") ? `<path d="M98 104V95h11v9" fill="none" stroke="#5F4DB0" stroke-width="3" stroke-linecap="round"/><rect x="92" y="103" width="24" height="38" rx="6" fill="#8B78DD"/><path d="M100 107v30M108 107v30" stroke="#7562C9" stroke-width="2"/><circle cx="97" cy="143" r="2.4" fill="#3B2A33"/><circle cx="111" cy="143" r="2.4" fill="#3B2A33"/>` : ""}
+  ${has.has("backpack") ? `<rect x="25" y="82" width="19" height="31" rx="8" fill="#8B78DD"/><rect x="28" y="98" width="13" height="10" rx="4" fill="#7562C9"/>` : ""}
+  ${has.has("makeup") ? `<rect x="26" y="88" width="13" height="9" rx="3.5" fill="#F39AB6"/><path d="M27.5 91.5h10" stroke="#fff" stroke-width="1.2" stroke-linecap="round"/>` : ""}
+  <circle cx="60" cy="46" r="29" fill="${hair}"/>
+  <path d="M84 36c15 3 17 25 9 43-2-9-4-19-10-26z" fill="${hair}"/>
+  <circle cx="86" cy="38" r="3.4" fill="#E8673F"/>
+  <rect x="49" y="122" width="9" height="20" rx="4.5" fill="${skin}"/><rect x="62" y="122" width="9" height="20" rx="4.5" fill="${skin}"/>
+  ${shoes}
+  ${has.has("coat")
+    ? `<path d="M42 79c6-4 30-4 36 0l10 53c-14 5-42 5-56 0z" fill="url(#${id}o)"/><path d="M60 80v52" stroke="#9E7448" stroke-width="1.4"/><circle cx="63.5" cy="96" r="1.6" fill="#7E5A35"/><circle cx="63.5" cy="108" r="1.6" fill="#7E5A35"/>`
+    : `<path d="M44 80c5-4 27-4 32 0l10 44c-13 6-39 6-52 0z" fill="url(#${id}o)"/><path d="M41 101c12 3 26 3 38 0" stroke="rgb(255 255 255 / .35)" stroke-width="2" fill="none"/>`}
+  ${has.has("dress") && !has.has("coat") ? `<g fill="#fff" opacity=".85"><circle cx="50" cy="110" r="1.7"/><circle cx="62" cy="116" r="1.7"/><circle cx="72" cy="108" r="1.7"/><circle cx="56" cy="96" r="1.5"/><circle cx="68" cy="94" r="1.5"/><circle cx="44" cy="119" r="1.5"/><circle cx="78" cy="119" r="1.5"/></g>` : ""}
+  ${has.has("backpack") ? `<path d="M46 81l2 27" stroke="#6F5CC4" stroke-width="3" stroke-linecap="round"/>` : ""}
+  ${has.has("camera") ? `<path d="M47 81q13 16 26 0" fill="none" stroke="#2F2F37" stroke-width="1.6"/><rect x="52" y="91" width="16" height="11" rx="2.5" fill="#2F2F37"/><circle cx="60" cy="96.5" r="3.6" fill="#9FC3DA" stroke="#1E1E24" stroke-width="1.5"/><rect x="63.5" y="92.5" width="3" height="1.8" rx=".8" fill="#F2C230"/>` : ""}
+  ${has.has("bag") ? `<path d="M73 80l13 26" stroke="#8A6A2E" stroke-width="2" fill="none"/><rect x="80" y="103" width="16" height="12" rx="3.5" fill="#C99A3E"/><rect x="86" y="106" width="4" height="3" rx="1" fill="#F2DDA6"/>` : ""}
+  <path d="M45 83c-7 9-10 19-8 29" stroke="${sleeve}" stroke-width="8" stroke-linecap="round" fill="none"/>
+  <path d="M75 83c7 9 10 19 8 29" stroke="${sleeve}" stroke-width="8" stroke-linecap="round" fill="none"/>
+  ${has.has("selfie") ? `<path d="M84 111L104 28" stroke="#9A93A0" stroke-width="2.6" stroke-linecap="round"/><rect x="98" y="12" width="13" height="19" rx="3" fill="#1E1E24" transform="rotate(14 104 21)"/><rect x="100" y="14.5" width="9" height="13" rx="1.5" fill="#8FD3FF" transform="rotate(14 104 21)"/>` : ""}
+  ${has.has("phone") ? `<rect x="31" y="103" width="10" height="16" rx="2.4" fill="#1E1E24"/><rect x="32.5" y="105" width="7" height="11.5" rx="1.2" fill="#8FD3FF"/>` : ""}
+  <circle cx="37" cy="113" r="4.6" fill="${skin}"/><circle cx="83" cy="113" r="4.6" fill="${skin}"/>
+  <rect x="55" y="68" width="10" height="12" rx="4" fill="${skinDark}"/>
+  ${has.has("coat") ? `<path d="M49 74q11 8 22 0v6q-11 9-22 0z" fill="#D9536E"/><rect x="64" y="79" width="6" height="15" rx="2.5" fill="#C9445F"/>` : ""}
+  <circle cx="33" cy="52" r="4.2" fill="${skinDark}"/><circle cx="87" cy="52" r="4.2" fill="${skinDark}"/>
+  <circle cx="60" cy="49" r="26" fill="url(#${id}s)"/>
+  <path d="M34 47c0-19 12-28 26-28 15 0 27 9 26 27-6-10-16-15-26-13-9 1-16 7-20 17-2-1-4-2-6-3z" fill="${hair}"/>
+  ${has.has("jhumka") ? `<g fill="#E2B33F"><circle cx="33" cy="58" r="1.6"/><path d="M29.5 63a3.5 3.5 0 0 1 7 0z"/><circle cx="87" cy="58" r="1.6"/><path d="M83.5 63a3.5 3.5 0 0 1 7 0z"/></g>` : ""}
+  ${has.has("flower") ? `<g transform="translate(34 40)"><g fill="#FFF4F7"><circle cx="0" cy="-4" r="3.2"/><circle cx="3.8" cy="-1.2" r="3.2"/><circle cx="2.4" cy="3.3" r="3.2"/><circle cx="-2.4" cy="3.3" r="3.2"/><circle cx="-3.8" cy="-1.2" r="3.2"/></g><circle r="2" fill="#F2C230"/></g>` : ""}
+  <path d="M45 43.5q5-3 10 0M65 43.5q5-3 10 0" stroke="${hair}" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+  <ellipse cx="50" cy="52" rx="3.6" ry="4.6" fill="#2B1E26"/><ellipse cx="70" cy="52" rx="3.6" ry="4.6" fill="#2B1E26"/>
+  <circle cx="51.4" cy="50.2" r="1.3" fill="#fff"/><circle cx="71.4" cy="50.2" r="1.3" fill="#fff"/>
+  <ellipse cx="44" cy="60" rx="5" ry="3" fill="#F59AA0" opacity=".5"/><ellipse cx="76" cy="60" rx="5" ry="3" fill="#F59AA0" opacity=".5"/>
+  ${has.has("makeup") ? `<path d="M55 62q5 5 10 0q-5 2.5-10 0z" fill="#E05A6A"/>` : `<path d="M55 62q5 4.5 10 0" stroke="#B5524F" stroke-width="2" stroke-linecap="round" fill="none"/>`}
+  ${has.has("shades") ? `<g><rect x="43" y="47" width="14" height="9.5" rx="4.5" fill="#1E1A22" opacity=".92"/><rect x="63" y="47" width="14" height="9.5" rx="4.5" fill="#1E1A22" opacity=".92"/><path d="M57 50.5q3-2 6 0" stroke="#1E1A22" stroke-width="1.6" fill="none"/><path d="M46 49.5l3 2.5M66 49.5l3 2.5" stroke="#fff" stroke-width="1" opacity=".35"/></g>` : ""}
+  ${has.has("crown") ? `<path d="M47 22l4-12 5 7 4-10 4 10 5-7 4 12z" fill="#F2C230" stroke="#D99B1E" stroke-width="1.4" stroke-linejoin="round"/><circle cx="60" cy="18" r="1.8" fill="#E8673F"/>`
+    : has.has("hat") ? `<ellipse cx="60" cy="27" rx="40" ry="8.5" fill="#E9C77B"/><path d="M38 27c0-18 44-18 44 0z" fill="#EDD18E"/><rect x="38.5" y="20.5" width="43" height="6" rx="2" fill="#E8673F"/>` : ""}
+</svg>`;
 }
 
 // Every place on the trip, grouped by region, marked visited, here, or still to come.
@@ -487,7 +522,7 @@ function characterCard(full) {
   const owned = gearFor(done), upcoming = GEAR_UP.find((g) => g.at > done);
   return `<div class="hero panel">
     <div class="hero-top">
-      <div class="stage">${pixelSprite(done, 6)}</div>
+      <div class="stage">${avatar(done, 132)}</div>
       <div class="hero-side">
     <div class="hero-head">
       <div class="level-ring" style="--p: ${Math.round((c.into / c.step) * 100)}"><span class="num">${c.level}</span><small>level</small></div>
@@ -505,7 +540,7 @@ function characterCard(full) {
     ${gearRow(c)}
     ${full ? `<h3 class="gap-top">Travel upgrades <span class="ui-hi" lang="hi">Naya saamaan</span></h3>
       <ul class="wardrobe">${GEAR_UP.map((g) => `<li class="${g.at <= done ? "owned" : "locked"}">
-        <span class="w-thumb">${g.at <= done ? pixelSprite(g.at, 2) : ""}</span>
+        <span class="w-thumb">${g.at <= done ? avatar(g.at, 44) : ""}</span>
         <span><b>${g.name}</b><span class="note muted">${g.at <= done ? g.why : `Unlocks after ${g.at} set${g.at === 1 ? "" : "s"}`}</span></span></li>`).join("")}</ul>
       <h3 class="gap-top">Abilities <span class="ui-hi" lang="hi">Shaktiyan</span></h3>
       <p class="muted note">A station's bronze medal unlocks its ability; silver and gold raise it to II and III.</p>
@@ -564,12 +599,89 @@ function buildSet(focus) {
   return picked.sort((a, b) => a.level - b.level).map((q) => q.id);
 }
 
-function startPractice(focus) {
-  const ids = buildSet(focus);
+// Five questions from each part, spread across its topics, questions she has not seen first.
+function buildAssessment() {
+  const seen = new Set(loadPractice().map((a) => a.id));
+  return SECTIONS.flatMap((sec) => {
+    const byTopic = {};
+    BANK.filter((q) => q.section === sec.key).sort(() => Math.random() - 0.5)
+      .sort((a, b) => seen.has(a.id) - seen.has(b.id))
+      .forEach((q) => (byTopic[q.topic] ||= []).push(q));
+    const queues = Object.values(byTopic).sort(() => Math.random() - 0.5);
+    const picked = [];
+    while (picked.length < ASSESS_PER_SECTION && queues.some((x) => x.length)) {
+      for (const queue of queues) if (queue.length && picked.length < ASSESS_PER_SECTION) picked.push(queue.shift());
+    }
+    return picked.map((q) => q.id);
+  });
+}
+
+// An assessment is a set with one countdown and no answers shown until the end.
+function startAssessment() {
+  const ids = buildAssessment();
   if (!ids.length) return;
+  set = { id: `assess-${new Date().toISOString()}`, focus: "assess", mode: "assess", reveal: "end", ids, idx: 0, answers: {}, picked: null,
+    spent: 0, shownAt: Date.now(), done: false, repairs: [], endsAt: Date.now() + ASSESS_MINUTES * 60000 };
+  saveSet();
+  render();
+  scrollTo(0, 0);
+  document.getElementById("question").focus();
+}
+
+// Time is up: the picked answer counts, and questions not reached are saved as not answered.
+function timeUp() {
+  if (set.picked !== null) check(true);
+  const now = new Date().toISOString();
+  const missed = set.ids.filter((id) => !set.answers[id]);
+  missed.forEach((id) => { set.answers[id] = { choice: null, seconds: 0 }; });
+  write(KEY_PRACTICE, [...loadPractice(), ...missed.map((id) => {
+    const q = QUESTION.get(id);
+    return { date: now, set: set.id, id, section: q.section, topic: q.topic, level: q.level, choice: null, correct: false, seconds: 0 };
+  })]);
+  set.done = true;
+  saveSet();
+  render();
+  scrollTo(0, 0);
+}
+
+// Every finished assessment, oldest first, with its score per part.
+function assessments() {
+  const sets = {};
+  for (const a of loadPractice()) if (a.set.startsWith("assess-")) (sets[a.set] ||= []).push(a);
+  return Object.entries(sets).map(([id, list]) => ({
+    date: id.slice(7), n: list.length, right: list.filter((a) => a.correct).length,
+    parts: SECTIONS.map((sec) => { const mine = list.filter((a) => a.section === sec.key); return [mine.filter((a) => a.correct).length, mine.length]; }),
+  })).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// Adaptive practice picks each next question after the last answer. A topic comes up more often the more of its
+// recent answers were different, and within the set a right answer steps that topic's level up, a different one steps it down.
+function nextAdaptive() {
+  const used = new Set(set.ids);
+  const recent = {};
+  for (const a of loadPractice()) (recent[a.topic] ||= []).push(a.correct);
+  const topics = TOPICS.filter((t) => BANK.some((q) => q.topic === t.key && !used.has(q.id)));
+  if (!topics.length) return null;
+  const weight = (t) => {
+    const last = (recent[t.key] || []).slice(-10);
+    return last.length ? 1 + 4 * (last.filter((x) => !x).length / last.length) : 1.5;
+  };
+  let roll = Math.random() * topics.reduce((sum, t) => sum + weight(t), 0);
+  const topic = topics.find((t) => (roll -= weight(t)) <= 0) || topics.at(-1);
+  const target = Math.max(1, Math.min(TOP_LEVEL[topic.key] || 1, (topicLevels()[topic.key] || 1) + (set.stretch[topic.key] || 0)));
+  const pool = BANK.filter((q) => q.topic === topic.key && !used.has(q.id));
+  pool.sort((a, b) => Math.abs(a.level - target) - Math.abs(b.level - target) || Math.random() - 0.5);
+  return pool[0].id;
+}
+
+function startPractice(focus) {
+  const adaptive = focus === "adaptive";
+  const ids = adaptive ? [] : buildSet(focus);
+  if (!adaptive && !ids.length) return;
   const open = new Set(fixIt().open);
-  set = { id: new Date().toISOString(), focus, ids, idx: 0, answers: {}, picked: null, spent: 0, shownAt: Date.now(), done: false,
-    repairs: ids.filter((id) => open.has(id)) };
+  set = { id: new Date().toISOString(), focus, reveal, ids, idx: 0, answers: {}, picked: null, spent: 0, shownAt: Date.now(), done: false,
+    repairs: ids.filter((id) => open.has(id)), adaptive, stretch: {} };
+  if (adaptive) set.ids.push(nextAdaptive());
   write(KEY_LAST_SET, ids);
   saveSet();
   render();
@@ -587,7 +699,7 @@ function pick(i) {
 }
 
 // The answer is saved the moment it is checked, so leaving mid-set never loses it.
-function check() {
+function check(quiet) {
   const id = set.ids[set.idx];
   if (set.picked === null || set.answers[id]) return;
   const q = QUESTION.get(id);
@@ -595,13 +707,19 @@ function check() {
   set.answers[id] = { choice: set.picked, seconds };
   write(KEY_PRACTICE, [...loadPractice(), { date: new Date().toISOString(), set: set.id, id, section: q.section,
     topic: q.topic, level: q.level, choice: set.picked, correct: set.picked === q.answer, seconds }]);
+  if (set.adaptive) set.stretch[q.topic] = Math.max(-1, Math.min(2, (set.stretch[q.topic] || 0) + (set.picked === q.answer ? 1 : -1)));
   saveSet();
+  if (quiet) return;
   render();
   document.getElementById("next").focus();
 }
 
 function nextQuestion() {
   if (!set.answers[set.ids[set.idx]]) return;
+  if (set.adaptive && set.idx === set.ids.length - 1 && set.ids.length < SET_SIZE) {
+    const next = nextAdaptive();
+    if (next) set.ids.push(next);
+  }
   if (set.idx === set.ids.length - 1) set.done = true;
   else Object.assign(set, { idx: set.idx + 1, picked: null, spent: 0, shownAt: Date.now() });
   saveSet();
@@ -624,7 +742,8 @@ function focusOptions(focus) {
   const option = (value, label, ok = true) =>
     `<option value="${value}" ${value === focus ? "selected" : ""} ${ok ? "" : "disabled"}>${label}</option>`;
   const repairs = fixIt().open.length;
-  return option("suggested", lang === "en" ? "Suggested for you" : "Suggested for you · Aapke liye chune gaye") +
+  return option("adaptive", lang === "en" ? "Adaptive: more of your weak spots, harder as you improve" : "Adaptive · kamzor topic zyada, sahi hone par mushkil") +
+    option("suggested", lang === "en" ? "Suggested for you" : "Suggested for you · Aapke liye chune gaye") +
     (repairs ? option("repair", `Fix-it stops (${repairs})`) : "") +
     SECTIONS.map((s) => `<optgroup label="${plain(s)}">
       ${option(`section:${s.key}`, `All of ${s.en}`, TOPICS.some((t) => t.section === s.key && hasBank(t.key)))}
@@ -635,6 +754,7 @@ function focusOptions(focus) {
 function homeScreen() {
   const rows = allAnswers();
   const last = loadHistory().at(-1);
+  const lastAssess = assessments().at(-1);
   const focus = localStorage.getItem("aptitude.focus") || "suggested";
   const next = suggestedTopics().map((k) => TOPIC[k]);
   const line = next[0]?.section || "arithmetic";
@@ -647,17 +767,25 @@ function homeScreen() {
         ${BANK.length ? `<p class="next-stop">${next.map((t, i) => `<span class="${i ? "" : "first"}" style="--line: var(--l-${t.section})">${t.en}</span>`).join("")}</p>
           <label class="field">What to practise <span lang="hi">Kya abhyaas karein</span>
           <select id="focus">${focusOptions(focus)}</select></label>
+          <div class="reveal-pick" role="group" aria-label="When to see the answers"><span class="note muted">See answers</span>
+            <button data-act="reveal" data-v="each" aria-pressed="${reveal === "each"}">After each question</button>
+            <button data-act="reveal" data-v="end" aria-pressed="${reveal === "end"}">At the end</button></div>
           <div><button class="primary on-line start" data-act="practice">${ui("Start practice", "Shuru karein")}</button></div>
-          <p class="muted note push">${SET_SIZE} questions, different each time. After each answer you see the right option and the working.
-            <span class="hi" lang="hi">Har baar alag sawaal. Har jawab ke baad sahi option aur poora hal dikhega.</span></p>`
+          <p class="muted note push">${SET_SIZE} questions, different each time. ${reveal === "end" ? "All answers and the working come at the end." : "After each answer you see the right option and the working."}
+            <span class="hi" lang="hi">Har baar alag sawaal. ${reveal === "end" ? "Saare jawab aakhir mein." : "Har jawab ke baad sahi option aur poora hal dikhega."}</span></p>`
         : `<p class="note">Practice questions are not on this computer yet. The baseline check works.</p>`}
       </div>
       <div class="panel choice">
-        <h3>${ui("Baseline check", "Baseline jaanch")}</h3>
+        <h3>${ui("Assessment", "Jaanch")}</h3>
+        <p class="muted">${ASSESS_PER_SECTION * SECTIONS.length} questions, ${ASSESS_PER_SECTION} from each part, ${ASSESS_MINUTES} minutes on one clock. Answers and working at the end.
+          <span class="hi" lang="hi">Teeno bhaag se ${ASSESS_PER_SECTION}-${ASSESS_PER_SECTION} sawaal, ${ASSESS_MINUTES} minute. Jawab aakhir mein.</span></p>
+        ${lastAssess ? `<p class="last-check"><span class="num">${lastAssess.right}<small>/${lastAssess.n}</small></span> last assessment, ${dateText(lastAssess.date)}</p>` : ""}
+        <div><button class="primary start" data-act="assess">${ui("Start assessment", "Shuru karein")}</button></div>
+        <details class="baseline-more push"><summary>Full baseline check</summary>
         <p class="muted">The same ${QUESTIONS.length} questions in three timed parts, ${SECTIONS.reduce((sum, s) => sum + s.minutes, 0)} minutes in all. Take it every few weeks to see how each part moves.
           <span class="hi" lang="hi">Teen timed bhaag mein wahi ${QUESTIONS.length} sawaal. Har kuch hafton mein dobara karein.</span></p>
         ${last ? `<p class="last-check"><span class="num">${rightIn(last)}<small>/${QUESTIONS.length}</small></span> last time, ${dateText(last.date)}</p>` : ""}
-        <div class="push"><button data-act="begin">${ui("Start baseline check", "Shuru karein")}</button></div>
+        <div><button data-act="begin">${ui("Start baseline check", "Shuru karein")}</button></div></details>
       </div>
     </div>
     ${fixItRow()}
@@ -762,17 +890,19 @@ function practiceScreen() {
   const q = QUESTION.get(id);
   const given = set.answers[id];
   const shown = given ? given.choice : set.picked;
-  const last = set.idx === set.ids.length - 1;
+  const total = set.adaptive ? SET_SIZE : set.ids.length;
+  const last = set.idx === total - 1;
   return `<div class="ride" style="--line: var(--l-${q.section || TOPIC[q.topic].section}); --on-line: var(--on-${q.section || TOPIC[q.topic].section})">
     <div class="testbar">
-      <div class="where"><b>${ui("Practice", "Abhyaas")}</b>
-        <span class="muted note">Question ${set.idx + 1} of ${set.ids.length} · ${plain(TOPIC[q.topic])} · level ${q.level}</span></div>
+      <div class="where"><b>${set.mode === "assess" ? ui("Assessment", "Jaanch") : ui("Practice", "Abhyaas")}</b>
+        <span class="muted note">Question ${set.idx + 1} of ${total} · ${set.adaptive ? "adaptive · " : ""}${set.mode === "assess" ? `${SECTIONS.find((x) => x.key === q.section).en} · ` : ""}${plain(TOPIC[q.topic])}${set.mode === "assess" ? "" : ` · level ${q.level}`}</span></div>
       <div class="row">
-        <span class="watch quietly" id="watch" role="timer" aria-label="Time on this question" ${hideWatch ? "hidden" : ""}>${clock(given ? given.seconds : elapsed())}</span>
-        <button class="quiet" data-act="watch">${hideWatch ? "Show time" : "Hide time"}</button>
+        ${set.endsAt ? `<span class="watch" id="countdown" role="timer" aria-label="Time left">${clock(Math.max(0, Math.ceil((set.endsAt - Date.now()) / 1000)))}</span>`
+        : `<span class="watch quietly" id="watch" role="timer" aria-label="Time on this question" ${hideWatch ? "hidden" : ""}>${clock(given ? given.seconds : elapsed())}</span>
+        <button class="quiet" data-act="watch">${hideWatch ? "Show time" : "Hide time"}</button>`}
       </div>
     </div>
-    <ol class="steps" aria-hidden="true">${set.ids.map((x, i) => `<li class="${set.answers[x] ? "done" : i === set.idx ? "now" : ""}"></li>`).join("")}</ol>
+    <ol class="steps" aria-hidden="true">${Array.from({ length: total }, (_, i) => `<li class="${set.answers[set.ids[i]] ? "done" : i === set.idx ? "now" : ""}"></li>`).join("")}</ol>
     ${q.passage ? `<div class="panel passage"><span class="label">Read this first <span lang="hi">Pehle ise padhein</span></span>${q.passage}</div>` : ""}
     <p class="question" id="question" tabindex="-1">${say(q)}</p>
     <div class="options" role="group" aria-labelledby="question">
@@ -781,8 +911,9 @@ function practiceScreen() {
     </div>
     ${given ? feedback(q, given) : ""}
     <div class="row spread actions">
-      <span class="muted note keys-hint">Keys: 1 to 4 choose, Enter checks.</span>
-      ${given ? `<button class="primary" id="next" data-act="next">${last ? ui("See summary", "Summary dekhein") : ui("Next question", "Agla sawaal")}</button>`
+      <span class="muted note keys-hint">Keys: 1 to 4 choose, Enter ${set.reveal === "end" ? "moves on" : "checks"}.</span>
+      ${set.reveal === "end" && !given ? `<button class="primary" id="check" data-act="lock" ${set.picked === null ? "disabled" : ""}>${last ? ui("Finish", "Poora karein") : ui("Next", "Aage")}</button>`
+      : given ? `<button class="primary" id="next" data-act="next">${last ? ui("See summary", "Summary dekhein") : ui("Next question", "Agla sawaal")}</button>`
         : `<button class="primary" id="check" data-act="check" ${set.picked === null ? "disabled" : ""}>${ui("Check answer", "Jawab jaanchein")}</button>`}
     </div></div>`;
 }
@@ -801,7 +932,13 @@ function summaryScreen() {
   const right = items.filter((x) => x.given.choice === x.q.answer).length;
   const secs = items.map((x) => x.given.seconds);
   return `
-    <h2>Set finished<span class="hi" lang="hi">Set poora hua</span></h2>
+    <h2>${set.mode === "assess" ? "Assessment finished" : "Set finished"}<span class="hi" lang="hi">${set.mode === "assess" ? "Jaanch poori hui" : "Set poora hua"}</span></h2>
+    ${set.mode === "assess" ? `<div class="part-scores">${SECTIONS.map((sec) => {
+      const mine = items.filter((x) => x.q.section === sec.key);
+      const r = mine.filter((x) => x.given.choice === x.q.answer).length;
+      return `<div class="skill" style="--line: var(--l-${sec.key})"><p class="line-name"><span class="bullet"></span>${sec.en}</p>
+        <p class="skill-pct"><span class="num">${r}/${mine.length}</span> right</p><div class="meter"><i style="width:${mine.length ? pct(r, mine.length) : "0%"}"></i></div></div>`;
+    }).join("")}</div>` : ""}
     ${arrival(items, right)}
     <div class="panel gap-top"><dl class="facts">
       <div><dd>${right} of ${items.length}</dd><dt>right</dt></div>
@@ -845,7 +982,7 @@ function arrival(items, right) {
   const done = setsDone();
   const fresh = counted ? GEAR_UP.filter((g) => g.at === done) : [];
   return `${fresh.length ? `<div class="glowup panel" role="status">
-    <div class="stage glow">${pixelSprite(done, 7)}</div>
+    <div class="stage glow">${avatar(done, 150)}</div>
     <div><p class="glow-title">Glow up!<span class="hi" lang="hi">Naya look!</span></p>
       ${fresh.map((g) => `<p class="glow-item">New: <b>${g.name}</b> <span class="muted">· ${g.why}</span></p>`).join("")}
       <p class="muted note">${GEAR_UP.filter((g) => g.at <= done).length} of ${GEAR_UP.length} upgrades unlocked.</p></div>
@@ -966,6 +1103,14 @@ function tick() {
     const timer = document.getElementById("timer");
     timer.textContent = clock(Math.ceil(left));
     timer.classList.toggle("last-minute", left <= 60);
+  } else if (set && !set.done && set.endsAt) {
+    const left = (set.endsAt - Date.now()) / 1000;
+    if (left <= 0) return timeUp();
+    const countdown = document.getElementById("countdown");
+    if (countdown) {
+      countdown.textContent = clock(Math.ceil(left));
+      countdown.classList.toggle("last-minute", left <= 60);
+    }
   } else if (set && !set.done && !set.answers[set.ids[set.idx]]) {
     const watch = document.getElementById("watch");
     if (watch) watch.textContent = clock(elapsed());
@@ -1038,6 +1183,10 @@ function dashboardScreen() {
         : `<p>No topic has ${ENOUGH} answers yet. A few practice sets will fill this in.</p>`}
       ${untried.length ? `<p class="note"><b>Not tried yet:</b> ${untried.map((t) => t.en).join(", ")}.</p>` : ""}
     </section>
+    ${assessments().length ? `<section><h3>Assessments</h3><div class="table-scroll"><table class="stack">
+      <thead><tr><th>Date</th>${SECTIONS.map((sec) => `<th class="num">${sec.en}</th>`).join("")}<th class="num">Total</th></tr></thead>
+      <tbody>${assessments().reverse().map((a) => `<tr><td>${dateText(a.date)}</td>${a.parts.map(([r, n]) => `<td class="num">${r}/${n}</td>`).join("")}<td class="num">${a.right}/${a.n}</td></tr>`).join("")}</tbody>
+    </table></div></section>` : ""}
     <section><h3>Network</h3>${networkMap(stats)}</section>
     <section><h3>By topic</h3>${topicTable(stats)}</section>
     <section><h3>Time per question</h3>${timeBlock(timed)}</section>` : `<p class="panel">Nothing saved yet. Finish a practice set or a baseline check and this page fills in.</p>`}
@@ -1238,8 +1387,11 @@ document.addEventListener("click", (e) => {
       render();
       break;
     case "practice": startPractice(document.getElementById("focus").value); break;
-    case "practice-again": startPractice(set.focus); break;
+    case "practice-again": set.mode === "assess" ? startAssessment() : startPractice(set.focus); break;
     case "repair": startPractice("repair"); break;
+    case "assess": startAssessment(); break;
+    case "lock": check(true); nextQuestion(); break;
+    case "reveal": reveal = b.dataset.v; localStorage.setItem("aptitude.reveal", reveal); render(); break;
     case "pick": pick(i); break;
     case "check": check(); break;
     case "next": nextQuestion(); break;
@@ -1317,7 +1469,7 @@ document.addEventListener("keydown", (e) => {
   } else if (set && !set.done) {
     const answered = set.answers[set.ids[set.idx]];
     if (!answered && option >= 0 && option < 4) pick(option);
-    else if (e.key === "Enter" && !e.target.closest("button")) answered ? nextQuestion() : check();
+    else if (e.key === "Enter" && !e.target.closest("button")) answered ? nextQuestion() : set.reveal === "end" ? (check(true), nextQuestion()) : check();
     else if (e.key === "ArrowRight" && answered) nextQuestion();
   }
 });

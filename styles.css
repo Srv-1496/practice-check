@@ -172,19 +172,19 @@ label.field { display: grid; gap: .35rem; font-size: .85rem; color: var(--muted)
 .t-hair { fill: #2E2228; }
 
 /* Pixel traveller: a little stage, crisp pixels, and a glow when she levels up. */
-.sprite { display: block; image-rendering: pixelated; }
+.avatar { display: block; overflow: visible; }
 .hero-top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.4rem; align-items: center; }
 .hero-side { display: grid; gap: .9rem; }
 .stage { position: relative; display: grid; place-items: center; padding: 1rem 1.2rem .6rem; border-radius: 24px;
   background: linear-gradient(180deg, #FDEBE3 0%, #F3E4F2 100%); border: 1.5px solid var(--edge); box-shadow: inset 0 -14px 0 rgb(139 120 221 / .12); }
-.stage .sprite { animation: idle 3s ease-in-out infinite; }
+.stage .avatar { animation: idle 3s ease-in-out infinite; }
 .upgrade-next p { margin: 0 0 .3rem; }
 .glow-meter { margin-top: .4rem; max-width: 360px; }
 .meter.glow-meter i { background: var(--coral); }
 .glowup { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.5rem; align-items: center; margin-top: 1rem;
   background: radial-gradient(90% 120% at 0% 50%, rgb(242 194 48 / .3), transparent 60%), var(--glass); animation: rise .6s cubic-bezier(.2,.8,.2,1) both; }
 .stage.glow { box-shadow: 0 0 0 4px #fff, 0 0 0 7px #F2C230, 0 12px 30px rgb(242 194 48 / .45); }
-.stage.glow .sprite { animation: glow 1.6s ease-in-out infinite; }
+.stage.glow .avatar { animation: glow 1.6s ease-in-out infinite; }
 @keyframes glow { 50% { filter: drop-shadow(0 0 6px #FFE58A) brightness(1.08); } }
 @keyframes rise { from { opacity: 0; transform: translateY(12px) scale(.98); } }
 .glow-title { font-size: 2rem; font-weight: 600; letter-spacing: -.02em; margin: 0 0 .4rem; }
@@ -195,7 +195,7 @@ label.field { display: grid; gap: .35rem; font-size: .85rem; color: var(--muted)
 .wardrobe li > span:last-child { display: grid; }
 .wardrobe b { font-size: .92rem; font-weight: 600; }
 .w-thumb { flex: none; width: 46px; height: 54px; display: grid; place-items: center; border-radius: 12px; background: #FBEFEA; }
-.w-thumb .sprite { width: 40px; height: 48px; }
+.w-thumb .avatar { width: 40px; height: 53px; }
 .wardrobe li.locked { background: transparent; border: 1.5px dashed var(--rule-strong); }
 .wardrobe li.locked b { color: var(--faint); font-weight: 500; }
 .wardrobe li.locked .w-thumb { background: rgb(70 45 80 / .05); }
@@ -222,6 +222,15 @@ label.field { display: grid; gap: .35rem; font-size: .85rem; color: var(--muted)
 .a-label { display: block; font-size: .74rem; font-weight: 600; color: var(--muted); }
 .a-row .a-label { color: inherit; opacity: .8; }
 .solution .a-label { margin-bottom: .25rem; }
+
+/* Practice: when to see answers. Assessment: score per part, and the baseline tucked away. */
+.reveal-pick { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; padding: .25rem; border-radius: 999px; background: rgb(70 45 80 / .06); width: fit-content; max-width: 100%; }
+.reveal-pick .note { padding: 0 .5rem 0 .6rem; }
+.reveal-pick button { border: 0; box-shadow: none; background: transparent; min-height: 2.2rem; padding: .3rem .8rem; font-size: .82rem; color: var(--muted); }
+.reveal-pick button[aria-pressed="true"] { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 3px 10px rgb(110 80 120 / .14); }
+.part-scores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin: 1rem 0; }
+.baseline-more summary { cursor: pointer; font-size: .85rem; color: var(--muted); padding: .3rem 0; }
+.baseline-more[open] summary { margin-bottom: .5rem; }
 
 /* Every place on the trip. */
 .places { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
@@ -448,7 +457,7 @@ input[type=file] { display: none; }
 @media (hover: none) { .keys-hint { display: none; } }
 
 @media (max-width: 860px) {
-  .network, .skills, .places { grid-template-columns: 1fr; }
+  .network, .skills, .places, .part-scores { grid-template-columns: 1fr; }
 }
 @media (max-width: 720px) {
   body { font-size: 15.5px; }

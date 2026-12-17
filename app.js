@@ -79,7 +79,8 @@ let screen = "home";   // home, dashboard or results, when no test or set is run
 let viewing = null;    // index of the baseline attempt shown on the results screen
 let notice = "";
 let reveal = localStorage.getItem("aptitude.reveal") === "end" ? "end" : "each"; // practice: answers after each question or at the end
-let allTopics = false; // the topic table shows only topics with enough answers until she asks for all
+let allTopics = false;
+let showLooks = false; // the then-and-now panel, opened by tapping her // the topic table shows only topics with enough answers until she asks for all
 
 let attempt = read(KEY_RUNNING, null);
 if (!(attempt && attempt.sec >= 0 && attempt.sec < SECTIONS.length && attempt.choice && attempt.seconds && Array.isArray(attempt.used))) attempt = null;
@@ -148,6 +149,7 @@ function render() {
 
 function goTo(name) {
   screen = name;
+  showLooks = false;
   render();
   scrollTo(0, 0);
 }
@@ -515,14 +517,30 @@ function gearRow(c) {
   </div>`).join("")}</div>`;
 }
 
+// Then and now: the look before her latest upgrade next to today's, and a strip of every look so far.
+function looksPanel() {
+  const done = setsDone();
+  const owned = gearFor(done);
+  const before = owned.length > 1 ? owned.at(-2).at : null;
+  return `<div class="looks panel">
+    <div class="row spread"><h3>${ui("Then and now", "Pehle aur ab")}</h3><button class="quiet" data-act="looks">Close</button></div>
+    <div class="then-now">
+      <figure>${before === null ? `<div class="no-look">This is her first look</div>` : avatar(before, 130)}<figcaption>${before === null ? "Start" : `After ${before} sets`}</figcaption></figure>
+      <span class="then-arrow" aria-hidden="true"></span>
+      <figure class="now">${avatar(done, 150)}<figcaption>Now · ${done} sets${owned.length ? ` · added <b>${owned.at(-1).name}</b>` : ""}</figcaption></figure>
+    </div>
+    <ol class="look-strip">${owned.map((g) => `<li>${avatar(g.at, 70)}<span><b>${g.name}</b>${g.at} sets</span></li>`).join("")}</ol>
+  </div>`;
+}
+
 function characterCard(full) {
   const c = character();
   const unlocked = new Set(c.abilities.map((a) => a.key));
   const done = setsDone();
   const owned = gearFor(done), upcoming = GEAR_UP.find((g) => g.at > done);
-  return `<div class="hero panel">
+  return `${showLooks ? looksPanel() : ""}<div class="hero panel">
     <div class="hero-top">
-      <div class="stage">${avatar(done, 132)}</div>
+      <button class="stage" data-act="looks" aria-label="Compare her looks">${avatar(done, 132)}</button>
       <div class="hero-side">
     <div class="hero-head">
       <div class="level-ring" style="--p: ${Math.round((c.into / c.step) * 100)}"><span class="num">${c.level}</span><small>level</small></div>
@@ -568,6 +586,20 @@ function suggestedTopics() {
   return picks.length ? picks.map((s) => s.key) : stats.slice(0, 3).map((s) => s.key);
 }
 
+// A reading passage always comes with all its questions, one after another. If that overfills the set,
+// single questions are dropped from the end first, then whole passages.
+const passageOf = (q) => (q.passage ? BANK.filter((b) => b.passage === q.passage) : [q]);
+function withPassages(list, size) {
+  const out = [];
+  for (const q of list) for (const x of passageOf(q)) if (!out.includes(x)) out.push(x);
+  while (out.length > size) {
+    const single = out.findLastIndex((x) => !x.passage);
+    if (single >= 0) out.splice(single, 1);
+    else { const lastPassage = out.at(-1).passage; for (let i = out.length - 1; i >= 0; i--) if (out[i].passage === lastPassage) out.splice(i, 1); }
+  }
+  return out;
+}
+
 function buildSet(focus) {
   const last = new Map(loadPractice().map((a) => [a.id, a])); // latest answer per question
   const levels = topicLevels();
@@ -596,13 +628,20 @@ function buildSet(focus) {
   if (spare.length && picked.length === previous.length && picked.every((q) => previous.includes(q.id))) {
     picked[picked.length - 1] = spare[Math.floor(Math.random() * spare.length)];
   }
-  return picked.sort((a, b) => a.level - b.level).map((q) => q.id);
+  return withPassages(picked.sort((a, b) => a.level - b.level), size).map((q) => q.id);
 }
 
 // Five questions from each part, spread across its topics, questions she has not seen first.
 function buildAssessment() {
   const seen = new Set(loadPractice().map((a) => a.id));
   return SECTIONS.flatMap((sec) => {
+    if (sec.key === "english") {
+      const passages = [...new Set(BANK.filter((q) => q.passage).map((q) => q.passage))];
+      const passage = passages.sort((a, b) => BANK.filter((q) => q.passage === a && seen.has(q.id)).length - BANK.filter((q) => q.passage === b && seen.has(q.id)).length || Math.random() - 0.5)[0];
+      const others = BANK.filter((q) => q.section === "english" && !q.passage).sort((a, b) => seen.has(a.id) - seen.has(b.id) || Math.random() - 0.5);
+      const reading = BANK.filter((q) => q.passage === passage);
+      return [...reading, ...others].slice(0, ASSESS_PER_SECTION).map((q) => q.id);
+    }
     const byTopic = {};
     BANK.filter((q) => q.section === sec.key).sort(() => Math.random() - 0.5)
       .sort((a, b) => seen.has(a.id) - seen.has(b.id))
@@ -656,7 +695,7 @@ function assessments() {
 
 // Adaptive practice picks each next question after the last answer. A topic comes up more often the more of its
 // recent answers were different, and within the set a right answer steps that topic's level up, a different one steps it down.
-function nextAdaptive() {
+function nextAdaptive(room = SET_SIZE) {
   const used = new Set(set.ids);
   const recent = {};
   for (const a of loadPractice()) (recent[a.topic] ||= []).push(a.correct);
@@ -669,9 +708,10 @@ function nextAdaptive() {
   let roll = Math.random() * topics.reduce((sum, t) => sum + weight(t), 0);
   const topic = topics.find((t) => (roll -= weight(t)) <= 0) || topics.at(-1);
   const target = Math.max(1, Math.min(TOP_LEVEL[topic.key] || 1, (topicLevels()[topic.key] || 1) + (set.stretch[topic.key] || 0)));
-  const pool = BANK.filter((q) => q.topic === topic.key && !used.has(q.id));
+  const pool = BANK.filter((q) => q.topic === topic.key && !used.has(q.id) && passageOf(q).length <= room);
+  if (!pool.length) return BANK.filter((q) => !used.has(q.id) && !q.passage).map((q) => q.id).slice(0, 1);
   pool.sort((a, b) => Math.abs(a.level - target) - Math.abs(b.level - target) || Math.random() - 0.5);
-  return pool[0].id;
+  return passageOf(pool[0]).filter((q) => !used.has(q.id)).map((q) => q.id);
 }
 
 function startPractice(focus) {
@@ -681,7 +721,7 @@ function startPractice(focus) {
   const open = new Set(fixIt().open);
   set = { id: new Date().toISOString(), focus, reveal, ids, idx: 0, answers: {}, picked: null, spent: 0, shownAt: Date.now(), done: false,
     repairs: ids.filter((id) => open.has(id)), adaptive, stretch: {} };
-  if (adaptive) set.ids.push(nextAdaptive());
+  if (adaptive) set.ids.push(...nextAdaptive());
   write(KEY_LAST_SET, ids);
   saveSet();
   render();
@@ -717,8 +757,7 @@ function check(quiet) {
 function nextQuestion() {
   if (!set.answers[set.ids[set.idx]]) return;
   if (set.adaptive && set.idx === set.ids.length - 1 && set.ids.length < SET_SIZE) {
-    const next = nextAdaptive();
-    if (next) set.ids.push(next);
+    set.ids.push(...nextAdaptive(SET_SIZE - set.ids.length));
   }
   if (set.idx === set.ids.length - 1) set.done = true;
   else Object.assign(set, { idx: set.idx + 1, picked: null, spent: 0, shownAt: Date.now() });
@@ -954,18 +993,18 @@ function summaryScreen() {
       <h3>${ui("Your answers", "Aapke jawab")}</h3>
       <ol class="scorecard" aria-label="Right and different answers, in order">${items.map((x, i) => `<li><a href="#a${i + 1}" class="${x.given.choice === x.q.answer ? "ok" : "miss"}">${i + 1}</a></li>`).join("")}</ol>
       <p class="muted note">${items.length - right ? `${items.length - right} to learn from, marked in rose. Tap a number to jump to it.` : "All right. The working is below if you want to check your method."}</p>
-      <ol class="answers">${items.map((x, i) => answerCard(x.q, x.given, i + 1)).join("")}</ol>
+      <ol class="answers">${items.map((x, i) => answerCard(x.q, x.given, i + 1, x.q.passage && items[i - 1]?.q.passage !== x.q.passage)).join("")}</ol>
     </section>`;
 }
 
 // One question at the end of a set: what she chose, the right answer if hers was different, and the working.
-function answerCard(q, given, n) {
+function answerCard(q, given, n, showPassage) {
   const right = given.choice === q.answer;
   const answered = given.choice !== null && given.choice !== undefined;
   return `<li class="answer ${right ? "is-right" : "is-miss"}" id="a${n}">
     <div class="answer-head"><span class="a-num">${n}</span><span class="muted note">${plain(TOPIC[q.topic])} · ${given.seconds} s</span>
       <span class="tag ${right ? "right" : "mark"}">${right ? "Right" : answered ? "Different answer" : "Not answered"}</span></div>
-    ${q.passage ? `<p class="muted note">${q.passage}</p>` : ""}
+    ${showPassage ? `<div class="panel passage"><span class="label">Passage <span lang="hi">Paath</span></span>${q.passage}</div>` : ""}
     <p class="a-q">${say(q)}</p>
     <div class="a-rows">
       <p class="a-row ${right ? "a-good" : "a-bad"}"><span class="a-label">You chose</span><span>${answered ? `${given.choice + 1}. ${say(q.options[given.choice])}` : "Nothing"}</span></p>
@@ -981,12 +1020,20 @@ function arrival(items, right) {
   const fixed = (set.repairs || []).filter((id) => set.answers[id]?.choice === QUESTION.get(id).answer).length;
   const done = setsDone();
   const fresh = counted ? GEAR_UP.filter((g) => g.at === done) : [];
+  const upcoming = GEAR_UP.find((g) => g.at > done);
   return `${fresh.length ? `<div class="glowup panel" role="status">
-    <div class="stage glow">${avatar(done, 150)}</div>
+    <button class="stage glow" data-act="looks" aria-label="Compare her looks">${avatar(done, 150)}</button>
     <div><p class="glow-title">Glow up!<span class="hi" lang="hi">Naya look!</span></p>
       ${fresh.map((g) => `<p class="glow-item">New: <b>${g.name}</b> <span class="muted">· ${g.why}</span></p>`).join("")}
-      <p class="muted note">${GEAR_UP.filter((g) => g.at <= done).length} of ${GEAR_UP.length} upgrades unlocked.</p></div>
-  </div>` : ""}
+      <p class="muted note">${GEAR_UP.filter((g) => g.at <= done).length} of ${GEAR_UP.length} upgrades unlocked. Tap her to see before and after.</p></div>
+  </div>` : `<div class="glowup soft panel" role="status">
+    <button class="stage" data-act="looks" aria-label="Compare her looks">${avatar(done, 120)}</button>
+    <div><p class="glow-title">${counted ? "Nice ride!" : "Almost a set"}<span class="hi" lang="hi">${counted ? "Shabaash!" : "Thoda aur"}</span></p>
+      ${upcoming ? `<p class="glow-item">Next glow-up: <b>${upcoming.name}</b> in ${upcoming.at - done} set${upcoming.at - done === 1 ? "" : "s"}</p>
+        <ol class="glow-dots" aria-label="${done} of ${upcoming.at} sets">${Array.from({ length: upcoming.at - (gearFor(done).at(-1)?.at ?? 0) }, (_, i) => `<li class="${i < done - (gearFor(done).at(-1)?.at ?? 0) ? "on" : ""}"></li>`).join("")}</ol>` : `<p class="glow-item">Every upgrade unlocked.</p>`}
+      <p class="muted note">Tap her to see how her look has changed.</p></div>
+  </div>`}
+  ${showLooks ? looksPanel() : ""}
   <div class="arrival panel">
     <p class="arrive-line">${counted ? `Welcome to <b>${ROUTE[at].place}</b>, ${ROUTE[at].country}` : "Answer 5 or more to travel one stop"}<span class="hi" lang="hi">${counted ? `${ROUTE[at].place} pahunch gayi` : "5 ya zyada jawab = ek nayi jagah"}</span></p>
     ${counted ? `<p class="note muted">Things to do here:</p>${todoList(ROUTE[at])}` : ""}
@@ -1390,6 +1437,7 @@ document.addEventListener("click", (e) => {
     case "practice-again": set.mode === "assess" ? startAssessment() : startPractice(set.focus); break;
     case "repair": startPractice("repair"); break;
     case "assess": startAssessment(); break;
+    case "looks": showLooks = !showLooks; render(); if (showLooks) document.querySelector(".looks")?.scrollIntoView({ behavior: "smooth", block: "start" }); break;
     case "lock": check(true); nextQuestion(); break;
     case "reveal": reveal = b.dataset.v; localStorage.setItem("aptitude.reveal", reveal); render(); break;
     case "pick": pick(i); break;

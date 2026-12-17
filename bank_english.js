@@ -1,4 +1,4 @@
-// English practice bank: 48 questions, 8 per topic (vocabulary, verbs, prepositions, quantifiers, sentence_correction, reading).
+// English practice bank: 68 questions, 8 per topic plus 28 reading (7 passages, 4 questions each).
 
 const EMAIL_PASSAGE =
   "Hi team, the client has asked us to change the login page. They want the new design by 18 December. " +
@@ -11,6 +11,35 @@ const NOTICE_PASSAGE =
   "The work will start at 9 a.m. and will finish by 5 p.m. The lifts will also be closed during this time, " +
   "so please use the stairs. Employees who need to work on Saturday should use the Block A conference room. " +
   "Please save your work and switch off your computer on Friday evening. Thank you for your help. Facilities Team";
+
+const TRIP_PASSAGE =
+  "Riya is planning a six-day trip to Bali with her cousin Meera. They will fly from Bangalore on 3 March and stay two nights " +
+  "in Ubud, near the rice terraces. After that they will take a ferry to Nusa Penida for one night, because Meera wants to " +
+  "snorkel with manta rays. The last two nights are in Uluwatu, close to the cliff temple. Riya has already booked the hotels, " +
+  "but she still needs to buy travel insurance before 20 February.";
+
+const JOB_PASSAGE =
+  "Wanted: part-time café assistant at Bean There Café, Indiranagar. The hours are 4 p.m. to 9 p.m., Monday to Friday. " +
+  "You will take orders, make simple drinks and keep the tables clean. No experience is needed, because we will train you " +
+  "for the first two weeks. You must be friendly and able to speak English and either Kannada or Hindi. The pay is ₹250 an hour. " +
+  "To apply, send a short message about yourself before 15 January.";
+
+const WATER_PASSAGE =
+  "Many people wait until they feel thirsty before they drink water. Doctors say this is not a good habit, because thirst " +
+  "often comes after the body is already a little dry. A simple check is the colour of your urine: pale yellow usually means " +
+  "you are drinking enough, while dark yellow means you need more water. Plain water is not the only choice; fruit, soup and " +
+  "milk also count. However, sweet drinks like cola add sugar, so they are not a healthy way to drink more.";
+
+const LIBRARY_PASSAGE =
+  "City Library: new rules from 1 February. Members can borrow up to four books at a time for 14 days. A book can be renewed " +
+  "once online, but only if no other member has asked for it. A late fee of ₹5 per book per day will be charged. The reading " +
+  "room is open from 8 a.m. to 8 p.m., but the children's section closes at 6 p.m. Food is not allowed inside, though water " +
+  "bottles are fine.";
+
+const TRAIN_PASSAGE =
+  "Announcement: Train 12628 to Chennai, which was due to leave at 6:15 p.m., is running 40 minutes late. It will now leave " +
+  "from Platform 3 instead of Platform 1. Passengers with seats in coaches B1 to B4 should wait near the middle of the platform. " +
+  "The food stall on Platform 3 will stay open until the train leaves. We are sorry for the delay.";
 
 const BANK_ENGLISH = [
   // ---------- vocabulary ----------
@@ -587,6 +616,206 @@ const BANK_ENGLISH = [
     solution: {
       en: "The notice talks only about “employees who need to work on Saturday”, so Saturday is not a normal working day for everyone.",
       hi: "Notice sirf un “employees who need to work on Saturday” ki baat karta hai, yaani Saturday sabke liye normal working day nahin hai.",
+    },
+  },
+  {
+    id: "reading-09", section: "english", topic: "reading", level: 1, passage: TRIP_PASSAGE,
+    en: "How many nights will they stay in Ubud?", hi: null,
+    options: [{ en: "One" }, { en: "Two" }, { en: "Three" }, { en: "Five" }],
+    answer: 1,
+    solution: {
+      en: "“stay two nights in Ubud”.",
+      hi: "Passage mein likha hai: “stay two nights in Ubud”, yaani do raat.",
+    },
+  },
+  {
+    id: "reading-10", section: "english", topic: "reading", level: 1, passage: TRIP_PASSAGE,
+    en: "Why are they going to Nusa Penida?", hi: null,
+    options: [{ en: "To see the cliff temple" }, { en: "Because Meera wants to snorkel with manta rays" }, { en: "To see the rice terraces" }, { en: "Because the Ubud hotels are full" }],
+    answer: 1,
+    solution: {
+      en: "“because Meera wants to snorkel with manta rays”.",
+      hi: "“because Meera wants to snorkel with manta rays”: wajah yahi likhi hai.",
+    },
+  },
+  {
+    id: "reading-11", section: "english", topic: "reading", level: 2, passage: TRIP_PASSAGE,
+    en: "What does Riya still need to do?", hi: null,
+    options: [{ en: "Book the hotels" }, { en: "Buy the flight tickets" }, { en: "Buy travel insurance" }, { en: "Pack her bags" }],
+    answer: 2,
+    solution: {
+      en: "The hotels are already booked; she “still needs to buy travel insurance before 20 February”.",
+      hi: "Hotel book ho chuke hain; abhi “travel insurance” khareedna baaki hai, 20 February se pehle.",
+    },
+  },
+  {
+    id: "reading-12", section: "english", topic: "reading", level: 3, passage: TRIP_PASSAGE,
+    en: "Which statement is true?", hi: null,
+    options: [{ en: "They stay longest in Nusa Penida" }, { en: "They spend the same number of nights in Ubud and Uluwatu" }, { en: "Meera has already bought insurance" }, { en: "They fly back to Bangalore on 3 March" }],
+    answer: 1,
+    solution: {
+      en: "Ubud: two nights. Uluwatu: the last two nights. So the number is the same; Nusa Penida is only one night.",
+      hi: "Ubud mein 2 raat, Uluwatu mein bhi 2 raat, isliye barabar. Nusa Penida sirf 1 raat.",
+    },
+  },
+  {
+    id: "reading-13", section: "english", topic: "reading", level: 1, passage: JOB_PASSAGE,
+    en: "How many hours a day is the job?", hi: null,
+    options: [{ en: "Four" }, { en: "Five" }, { en: "Six" }, { en: "Nine" }],
+    answer: 1,
+    solution: {
+      en: "4 p.m. to 9 p.m. is 5 hours.",
+      hi: "4 p.m. se 9 p.m. tak = 5 ghante.",
+    },
+  },
+  {
+    id: "reading-14", section: "english", topic: "reading", level: 1, passage: JOB_PASSAGE,
+    en: "Why is no experience needed?", hi: null,
+    options: [{ en: "The work is very easy" }, { en: "The café will train new staff for two weeks" }, { en: "Only students can apply" }, { en: "The pay is low" }],
+    answer: 1,
+    solution: {
+      en: "“No experience is needed, because we will train you for the first two weeks.”",
+      hi: "Advert kehta hai “we will train you for the first two weeks”, isliye experience nahin chahiye.",
+    },
+  },
+  {
+    id: "reading-15", section: "english", topic: "reading", level: 2, passage: JOB_PASSAGE,
+    en: "In the advert, “apply” means:", hi: null,
+    options: [{ en: "use something" }, { en: "ask formally for the job" }, { en: "pay money" }, { en: "clean the tables" }],
+    answer: 1,
+    solution: {
+      en: "To apply for a job is to ask for it formally, here by sending a short message about yourself.",
+      hi: "“Apply” ka matlab hai job ke liye formally maangna, yahan apne baare mein message bhejkar.",
+    },
+  },
+  {
+    id: "reading-16", section: "english", topic: "reading", level: 3, passage: JOB_PASSAGE,
+    en: "Who could NOT do this job?", hi: null,
+    options: [{ en: "A student who is free every evening" }, { en: "Someone who speaks English and Hindi" }, { en: "Someone who can only work in the mornings" }, { en: "Someone who has never worked in a café" }],
+    answer: 2,
+    solution: {
+      en: "The hours are 4 p.m. to 9 p.m., so a person free only in the mornings cannot do it. No experience is needed, so the last option can.",
+      hi: "Kaam 4 p.m. se 9 p.m. hai, isliye sirf subah free insaan yeh nahin kar sakta. Experience zaroori nahin.",
+    },
+  },
+  {
+    id: "reading-17", section: "english", topic: "reading", level: 1, passage: WATER_PASSAGE,
+    en: "Why do doctors say waiting until you are thirsty is not a good habit?", hi: null,
+    options: [{ en: "Thirst comes only at night" }, { en: "The body may already be a little dry" }, { en: "Water is bad when you are thirsty" }, { en: "Thirst means you drank too much" }],
+    answer: 1,
+    solution: {
+      en: "“thirst often comes after the body is already a little dry”.",
+      hi: "“thirst often comes after the body is already a little dry”: pyaas lagne tak body thodi dry ho chuki hoti hai.",
+    },
+  },
+  {
+    id: "reading-18", section: "english", topic: "reading", level: 1, passage: WATER_PASSAGE,
+    en: "What does pale yellow urine usually show?", hi: null,
+    options: [{ en: "You need more water" }, { en: "You are drinking enough" }, { en: "You drank cola" }, { en: "You are ill" }],
+    answer: 1,
+    solution: {
+      en: "“pale yellow usually means you are drinking enough”.",
+      hi: "“pale yellow usually means you are drinking enough”.",
+    },
+  },
+  {
+    id: "reading-19", section: "english", topic: "reading", level: 2, passage: WATER_PASSAGE,
+    en: "Which of these does the passage say also counts?", hi: null,
+    options: [{ en: "Cola" }, { en: "Soup" }, { en: "Energy drinks" }, { en: "Sweets" }],
+    answer: 1,
+    solution: {
+      en: "“fruit, soup and milk also count.” Cola is named as not healthy.",
+      hi: "Passage mein “fruit, soup and milk also count” likha hai. Cola ko healthy nahin bataya.",
+    },
+  },
+  {
+    id: "reading-20", section: "english", topic: "reading", level: 3, passage: WATER_PASSAGE,
+    en: "In the last sentence, “However” shows:", hi: null,
+    options: [{ en: "an example" }, { en: "a contrast with the sentence before" }, { en: "a reason" }, { en: "the order of events" }],
+    answer: 1,
+    solution: {
+      en: "The sentence before says many drinks count; “However” turns to drinks that are not a good choice. That is a contrast.",
+      hi: "Pichhla sentence kehta hai kai drinks count hote hain; “However” ulti baat laata hai, yaani contrast.",
+    },
+  },
+  {
+    id: "reading-21", section: "english", topic: "reading", level: 1, passage: LIBRARY_PASSAGE,
+    en: "How long can a member keep a book before renewing it?", hi: null,
+    options: [{ en: "7 days" }, { en: "10 days" }, { en: "14 days" }, { en: "30 days" }],
+    answer: 2,
+    solution: {
+      en: "“borrow up to four books at a time for 14 days”.",
+      hi: "“for 14 days”: kitaab 14 din rakh sakte hain.",
+    },
+  },
+  {
+    id: "reading-22", section: "english", topic: "reading", level: 1, passage: LIBRARY_PASSAGE,
+    en: "When can a book NOT be renewed?", hi: null,
+    options: [{ en: "On weekends" }, { en: "When another member has asked for it" }, { en: "After 6 p.m." }, { en: "When it is a children's book" }],
+    answer: 1,
+    solution: {
+      en: "“only if no other member has asked for it”. So if someone has asked for it, no renewal.",
+      hi: "“only if no other member has asked for it”: agar kisi aur ne maangi hai to renew nahin hogi.",
+    },
+  },
+  {
+    id: "reading-23", section: "english", topic: "reading", level: 2, passage: LIBRARY_PASSAGE,
+    en: "Priya returns 2 books 3 days late. How much is the late fee?", hi: null,
+    options: [{ en: "₹10" }, { en: "₹15" }, { en: "₹30" }, { en: "₹60" }],
+    answer: 2,
+    solution: {
+      en: "₹5 per book per day: 5 × 2 books × 3 days = ₹30.",
+      hi: "₹5 har kitaab har din: 5 × 2 × 3 = ₹30.",
+    },
+  },
+  {
+    id: "reading-24", section: "english", topic: "reading", level: 3, passage: LIBRARY_PASSAGE,
+    en: "Which of these is allowed?", hi: null,
+    options: [{ en: "Eating a sandwich in the reading room" }, { en: "Bringing a water bottle inside" }, { en: "Borrowing six books at once" }, { en: "Using the children's section at 7 p.m." }],
+    answer: 1,
+    solution: {
+      en: "“Food is not allowed inside, though water bottles are fine.” The limit is four books, and the children's section closes at 6 p.m.",
+      hi: "Khana mana hai par “water bottles are fine”. Chaar kitaab tak, aur children's section 6 p.m. band.",
+    },
+  },
+  {
+    id: "reading-25", section: "english", topic: "reading", level: 1, passage: TRAIN_PASSAGE,
+    en: "At what time will the train leave now?", hi: null,
+    options: [{ en: "6:15 p.m." }, { en: "6:55 p.m." }, { en: "7:15 p.m." }, { en: "5:35 p.m." }],
+    answer: 1,
+    solution: {
+      en: "Due at 6:15 p.m., 40 minutes late: 6:15 + 0:40 = 6:55 p.m.",
+      hi: "6:15 p.m. + 40 minute = 6:55 p.m.",
+    },
+  },
+  {
+    id: "reading-26", section: "english", topic: "reading", level: 1, passage: TRAIN_PASSAGE,
+    en: "From which platform will the train leave?", hi: null,
+    options: [{ en: "Platform 1" }, { en: "Platform 2" }, { en: "Platform 3" }, { en: "Platform 4" }],
+    answer: 2,
+    solution: {
+      en: "“It will now leave from Platform 3 instead of Platform 1.”",
+      hi: "“from Platform 3 instead of Platform 1”: ab Platform 3 se.",
+    },
+  },
+  {
+    id: "reading-27", section: "english", topic: "reading", level: 2, passage: TRAIN_PASSAGE,
+    en: "A passenger in coach B2 should wait:", hi: null,
+    options: [{ en: "at the start of Platform 1" }, { en: "near the middle of the platform" }, { en: "at the food stall on Platform 1" }, { en: "at the end of the platform" }],
+    answer: 1,
+    solution: {
+      en: "Coaches B1 to B4 “should wait near the middle of the platform”, and B2 is one of them.",
+      hi: "B1 se B4 coach wale “near the middle of the platform” khade hon; B2 inhi mein hai.",
+    },
+  },
+  {
+    id: "reading-28", section: "english", topic: "reading", level: 3, passage: TRAIN_PASSAGE,
+    en: "What is the main purpose of the announcement?", hi: null,
+    options: [{ en: "To sell food on the platform" }, { en: "To tell passengers about a delay and a platform change" }, { en: "To cancel the train" }, { en: "To announce a new train to Bangalore" }],
+    answer: 1,
+    solution: {
+      en: "It gives the new time (40 minutes late) and the new platform, then says sorry for the delay.",
+      hi: "Announcement naya time aur naya platform batata hai, aur delay ke liye sorry kehta hai.",
     },
   },
 ];

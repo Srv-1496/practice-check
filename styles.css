@@ -232,6 +232,26 @@ label.field { display: grid; gap: .35rem; font-size: .85rem; color: var(--muted)
 .baseline-more summary { cursor: pointer; font-size: .85rem; color: var(--muted); padding: .3rem 0; }
 .baseline-more[open] summary { margin-bottom: .5rem; }
 
+/* Tapping her: the stage is a button. */
+button.stage { font: inherit; color: inherit; cursor: pointer; min-height: 0; border-radius: 24px; }
+button.stage:hover { transform: translateY(-2px); }
+.glowup.soft { background: radial-gradient(90% 120% at 0% 50%, rgb(244 160 127 / .2), transparent 60%), var(--glass); }
+.glow-dots { list-style: none; display: flex; gap: .4rem; margin: .5rem 0 .6rem; padding: 0; }
+.glow-dots li { width: 1.1rem; height: 1.1rem; border-radius: 50%; background: rgb(70 45 80 / .1); }
+.glow-dots li.on { background: var(--coral); box-shadow: 0 3px 8px rgb(226 96 63 / .35); }
+.looks { scroll-margin-top: 6rem; margin: 1rem 0; animation: rise .5s cubic-bezier(.2,.8,.2,1) both; }
+.looks h3 { margin: 0; }
+.then-now { display: flex; align-items: flex-end; justify-content: center; gap: 1.5rem; flex-wrap: wrap; margin: 1rem 0 1.2rem; }
+.then-now figure { margin: 0; display: grid; justify-items: center; gap: .4rem; }
+.then-now figure:not(.now) { opacity: .85; }
+.then-now figcaption { font-size: .82rem; color: var(--muted); text-align: center; }
+.then-now .now { padding: .8rem 1rem .5rem; border-radius: 24px; background: #fff; box-shadow: 0 0 0 3px #FBE7B3, var(--shadow); }
+.then-arrow { width: 2.4rem; height: 2.4rem; margin-bottom: 4.5rem; background: var(--coral); -webkit-mask: var(--arrow) center / contain no-repeat; mask: var(--arrow) center / contain no-repeat; transform: rotate(45deg); }
+.no-look { width: 130px; height: 173px; display: grid; place-items: center; text-align: center; font-size: .85rem; color: var(--muted); border: 1.5px dashed var(--rule-strong); border-radius: 20px; }
+.look-strip { list-style: none; margin: 0; padding: .2rem 0 .4rem; display: flex; gap: .6rem; overflow-x: auto; scroll-snap-type: x mandatory; }
+.look-strip li { flex: none; scroll-snap-align: start; display: grid; justify-items: center; gap: .2rem; padding: .5rem .6rem; border-radius: 18px; background: var(--glass-strong); border: 1.5px solid var(--edge); font-size: .72rem; color: var(--muted); text-align: center; width: 6.6rem; }
+.look-strip b { display: block; color: var(--ink); font-size: .78rem; font-weight: 600; }
+
 /* Every place on the trip. */
 .places { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
 .place-group { background: var(--glass); border: 1.5px solid var(--edge); border-radius: var(--r-card); padding: 1.1rem 1.2rem; box-shadow: var(--shadow); }

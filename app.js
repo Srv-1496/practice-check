@@ -341,36 +341,76 @@ function homeScreen() {
   const rows = allAnswers();
   const last = loadHistory().at(-1);
   const focus = localStorage.getItem("aptitude.focus") || "suggested";
+  const next = suggestedTopics().map((k) => TOPIC[k]);
+  const line = next[0]?.section || "arithmetic";
   return `
     <h2>What would you like to do today?<span class="hi" lang="hi">Aaj kya karna chahengi?</span></h2>
-    <p class="lead">A short set most days helps more than a long one once a week. Nothing here is timed unless you choose the baseline check.
-      <span class="hi" lang="hi">Roz ka chhota set, hafte mein ek lambe set se zyada madad karta hai. Baseline check ke alawa yahan koi countdown nahi hai.</span></p>
-    <div class="strip">
-      <dl class="facts">
-        <div><dd>${daysPractised(rows, 7)}<small> / 7</small></dd><dt>days practised this week</dt></div>
-        <div><dd>${rows.length}</dd><dt>questions answered</dt></div>
-      </dl>
-      <button class="quiet" data-act="dashboard">${ui("See progress", "Pragati dekhein")} →</button>
-    </div>
+    ${weekLine(rows)}
     <div class="choices">
-      <div class="panel choice main">
-        <h3>${ui("Practice a set", "Abhyaas set")}</h3>
-        <p class="muted">${SET_SIZE} questions, different each time. After each answer you see the right option and the working.
-          <span class="hi" lang="hi">Har baar alag sawaal. Har jawab ke baad sahi option aur poora hal dikhega.</span></p>
-        ${BANK.length ? `<label class="field">What to practise <span lang="hi">Kya abhyaas karein</span>
+      <div class="panel choice main" style="--line: var(--l-${line}); --on-line: var(--on-${line})">
+        <h3>${ui("Next stop", "Agla station")}</h3>
+        ${BANK.length ? `<p class="next-stop">${next.map((t, i) => `<span class="${i ? "" : "first"}" style="--line: var(--l-${t.section})">${t.en}</span>`).join("")}</p>
+          <label class="field">What to practise <span lang="hi">Kya abhyaas karein</span>
           <select id="focus">${focusOptions(focus)}</select></label>
-          <p class="note muted">Suggested now: ${suggestedTopics().map((k) => TOPIC[k].en).join(", ")}</p>
-          <div class="push"><button class="primary" data-act="practice">${ui("Start practice", "Shuru karein")}</button></div>`
+          <div><button class="primary on-line start" data-act="practice">${ui("Start practice", "Shuru karein")}</button></div>
+          <p class="muted note push">${SET_SIZE} questions, different each time. After each answer you see the right option and the working.
+            <span class="hi" lang="hi">Har baar alag sawaal. Har jawab ke baad sahi option aur poora hal dikhega.</span></p>`
         : `<p class="note">Practice questions are not on this computer yet. The baseline check works.</p>`}
       </div>
       <div class="panel choice">
         <h3>${ui("Baseline check", "Baseline jaanch")}</h3>
         <p class="muted">The same ${QUESTIONS.length} questions in three timed parts, ${SECTIONS.reduce((sum, s) => sum + s.minutes, 0)} minutes in all. Take it every few weeks to see how each part moves.
           <span class="hi" lang="hi">Teen timed bhaag mein wahi ${QUESTIONS.length} sawaal. Har kuch hafton mein dobara karein.</span></p>
-        ${last ? `<p class="note">Last: ${dateText(last.date)} · <b class="num">${rightIn(last)} of ${QUESTIONS.length}</b> right</p>` : ""}
+        ${last ? `<p class="last-check"><span class="num">${rightIn(last)}<small>/${QUESTIONS.length}</small></span> last time, ${dateText(last.date)}</p>` : ""}
         <div class="push"><button data-act="begin">${ui("Start baseline check", "Shuru karein")}</button></div>
       </div>
-    </div>`;
+    </div>
+    <p class="lead after">A short set most days helps more than a long one once a week. Nothing here is timed unless you choose the baseline check.
+      <span class="hi" lang="hi">Roz ka chhota set, hafte mein ek lambe set se zyada madad karta hai. Baseline check ke alawa yahan koi countdown nahi hai.</span></p>
+    <section>
+      <div class="row spread"><h3>${ui("Your network", "Aapka network")}</h3>
+        <button class="quiet" data-act="dashboard">${ui("See progress", "Pragati dekhein")}</button></div>
+      ${networkMap(topicStats(rows))}
+    </section>`;
+}
+
+// The week as a line of 7 stops, Monday first; a stop fills on each day with at least one answer.
+function weekLine(rows) {
+  const monday = new Date();
+  monday.setHours(12, 0, 0, 0);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  const ridden = new Set(rows.map((r) => localDay(r.date)));
+  const today = localDay(new Date());
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(monday);
+    d.setDate(monday.getDate() + i);
+    return { day: localDay(d), name: d.toLocaleDateString("en-GB", { weekday: "short" }) };
+  });
+  const count = days.filter((d) => ridden.has(d.day)).length;
+  return `<div class="week">
+    <p class="week-count"><span class="num">${count}</span> of 7 days this week <span class="ui-hi" lang="hi">is hafte</span></p>
+    <ol class="week-line" aria-label="Days practised this week: ${count} of 7">
+      ${days.map((d) => `<li class="${ridden.has(d.day) ? "ridden" : ""} ${d.day === today ? "today" : ""}" ${d.day > today ? 'data-later=""' : ""}><span>${d.name}</span></li>`).join("")}
+    </ol></div>`;
+}
+
+// Every topic is a station on its section's line. A station fills once it has enough answers;
+// its ring shows how much is right, and the suggested next stops are marked.
+function networkMap(stats) {
+  const next = new Set(suggestedTopics());
+  return `<div class="network">${SECTIONS.map((sec) => {
+    const stops = stats.filter((s) => s.section === sec.key);
+    return `<div class="line" style="--line: var(--l-${sec.key}); --on-line: var(--on-${sec.key})">
+      <p class="line-name"><span class="bullet"></span>${sec.en} line <span class="ui-hi" lang="hi">${sec.hi}</span></p>
+      <ol>${stops.map((s) => {
+        const state = !s.n ? "unvisited" : s.n < ENOUGH ? "visited" : s.right / s.n >= 0.7 ? "strong" : "working";
+        const detail = !s.n ? "not yet" : `${s.right} of ${s.n} right`;
+        return `<li class="stop ${state} ${next.has(s.key) ? "is-next" : ""}"><span class="dot"></span>
+          <span class="stop-name">${s.en}${next.has(s.key) ? ` <em class="next-tag">next</em>` : ""}</span>
+          <span class="stop-detail">${detail}</span></li>`;
+      }).join("")}</ol></div>`;
+  }).join("")}</div>
+  <p class="map-key muted note"><span class="k strong"></span>70%+ right <span class="k working"></span>needs work <span class="k visited"></span>under ${ENOUGH} answers <span class="k unvisited"></span>not yet</p>`;
 }
 
 function daysPractised(rows, days) {
@@ -387,7 +427,7 @@ function practiceScreen() {
   const given = set.answers[id];
   const shown = given ? given.choice : set.picked;
   const last = set.idx === set.ids.length - 1;
-  return `
+  return `<div class="ride" style="--line: var(--l-${q.section || TOPIC[q.topic].section}); --on-line: var(--on-${q.section || TOPIC[q.topic].section})">
     <div class="testbar">
       <div class="where"><b>${ui("Practice", "Abhyaas")}</b>
         <span class="muted note">Question ${set.idx + 1} of ${set.ids.length} · ${plain(TOPIC[q.topic])} · level ${q.level}</span></div>
@@ -408,7 +448,7 @@ function practiceScreen() {
       <span class="muted note keys-hint">Keys: 1 to 4 choose, Enter checks.</span>
       ${given ? `<button class="primary" id="next" data-act="next">${last ? ui("See summary", "Summary dekhein") : ui("Next question", "Agla sawaal")}</button>`
         : `<button class="primary" id="check" data-act="check" ${set.picked === null ? "disabled" : ""}>${ui("Check answer", "Jawab jaanchein")}</button>`}
-    </div>`;
+    </div></div>`;
 }
 
 function feedback(q, given) {
@@ -462,7 +502,7 @@ function questionScreen() {
   const list = questionsIn(s.key);
   const q = list[attempt.idx];
   const last = attempt.idx === list.length - 1;
-  return `
+  return `<div class="ride" style="--line: var(--l-${s.key}); --on-line: var(--on-${s.key})">
     <div class="testbar">
       <div class="where"><b>${s.en} <span class="ui-hi" lang="hi">${s.hi}</span></b>
         <span class="muted note">Part ${attempt.sec + 1} of ${SECTIONS.length} · question ${attempt.idx + 1} of ${list.length}</span></div>
@@ -489,7 +529,7 @@ function questionScreen() {
         ${last ? `<button class="primary" data-act="end-early">${ui("Finish part", "Bhaag poora karein")}</button>`
                : `<button class="primary" data-act="go" data-i="${attempt.idx + 1}">${ui(attempt.choice[q.id] != null ? "Next" : "Skip / Next", "Aage")}</button>`}
       </div>
-    </div>`;
+    </div></div>`;
 }
 
 // Adds the time since the question was shown. Capped at the deadline so a long-closed tab does not inflate it.
@@ -622,6 +662,7 @@ function dashboardScreen() {
         : `<p>No topic has ${ENOUGH} answers yet. A few practice sets will fill this in.</p>`}
       ${untried.length ? `<p class="note"><b>Not tried yet:</b> ${untried.map((t) => t.en).join(", ")}.</p>` : ""}
     </section>
+    <section><h3>Network</h3>${networkMap(stats)}</section>
     <section><h3>By topic</h3>${topicTable(stats)}</section>
     <section><h3>Time per question</h3>${timeBlock(timed)}</section>` : `<p class="panel">Nothing saved yet. Finish a practice set or a baseline check and this page fills in.</p>`}
     <section>${historyBlock()}</section>

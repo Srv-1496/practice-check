@@ -158,7 +158,7 @@ label.field { display: grid; gap: .35rem; font-size: .88rem; color: var(--muted)
 .fixit { margin-top: 1rem; padding: .85rem 1.1rem; border: 1px dashed var(--rule-strong); border-radius: 10px; align-items: center; }
 .fixit p { margin: 0; }
 .fixit .num { font-size: 1.35rem; }
-.arrival { margin: 1rem 0 0; box-shadow: inset 0 3px 0 var(--gold); background: var(--deep); }
+.arrival { margin: 1rem 0 0; border-color: var(--gold); background: var(--deep); }
 .arrive-line { font: 600 1.9rem/1.1 var(--display); text-transform: uppercase; letter-spacing: .03em; margin-bottom: .6rem; }
 .arrive-line b { color: var(--gold); font-weight: 700; }
 .arrive-facts { display: flex; gap: 1.5rem; flex-wrap: wrap; margin: 0; color: var(--muted); }

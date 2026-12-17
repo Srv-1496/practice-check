@@ -76,6 +76,7 @@ let hideWatch = localStorage.getItem("aptitude.hideWatch") === "1";
 let screen = "home";   // home, dashboard or results, when no test or set is running
 let viewing = null;    // index of the baseline attempt shown on the results screen
 let notice = "";
+let allTopics = false; // the topic table shows only topics with enough answers until she asks for all
 
 let attempt = read(KEY_RUNNING, null);
 if (!(attempt && attempt.sec >= 0 && attempt.sec < SECTIONS.length && attempt.choice && attempt.seconds && Array.isArray(attempt.used))) attempt = null;
@@ -133,6 +134,11 @@ function render() {
   else if (screen === "dashboard") body = dashboardScreen();
   else body = homeScreen();
   app.innerHTML = (notice ? `<p class="panel notice" role="status">${notice}</p>` : "") + body;
+  // On a phone, table rows become cards; each cell shows its column name from this label.
+  app.querySelectorAll("table").forEach((t) => {
+    const heads = [...t.querySelectorAll("thead th")].map((th) => th.textContent);
+    t.querySelectorAll("tbody tr:not(.group)").forEach((tr) => [...tr.cells].forEach((td, i) => { td.dataset.l = heads[i] || ""; }));
+  });
   notice = "";
   tick();
 }
@@ -339,6 +345,13 @@ function homeScreen() {
     <h2>What would you like to do today?<span class="hi" lang="hi">Aaj kya karna chahengi?</span></h2>
     <p class="lead">A short set most days helps more than a long one once a week. Nothing here is timed unless you choose the baseline check.
       <span class="hi" lang="hi">Roz ka chhota set, hafte mein ek lambe set se zyada madad karta hai. Baseline check ke alawa yahan koi countdown nahi hai.</span></p>
+    <div class="strip">
+      <dl class="facts">
+        <div><dd>${daysPractised(rows, 7)}<small> / 7</small></dd><dt>days practised this week</dt></div>
+        <div><dd>${rows.length}</dd><dt>questions answered</dt></div>
+      </dl>
+      <button class="quiet" data-act="dashboard">${ui("See progress", "Pragati dekhein")} →</button>
+    </div>
     <div class="choices">
       <div class="panel choice main">
         <h3>${ui("Practice a set", "Abhyaas set")}</h3>
@@ -354,16 +367,9 @@ function homeScreen() {
         <h3>${ui("Baseline check", "Baseline jaanch")}</h3>
         <p class="muted">The same ${QUESTIONS.length} questions in three timed parts, ${SECTIONS.reduce((sum, s) => sum + s.minutes, 0)} minutes in all. Take it every few weeks to see how each part moves.
           <span class="hi" lang="hi">Teen timed bhaag mein wahi ${QUESTIONS.length} sawaal. Har kuch hafton mein dobara karein.</span></p>
-        ${last ? `<p class="note mono">Last: ${dateText(last.date)} · ${rightIn(last)} of ${QUESTIONS.length} right</p>` : ""}
+        ${last ? `<p class="note">Last: ${dateText(last.date)} · <b class="num">${rightIn(last)} of ${QUESTIONS.length}</b> right</p>` : ""}
         <div class="push"><button data-act="begin">${ui("Start baseline check", "Shuru karein")}</button></div>
       </div>
-    </div>
-    <div class="panel strip">
-      <dl class="facts">
-        <div><dd>${daysPractised(rows, 7)}</dd><dt>days practised, last 7</dt></div>
-        <div><dd>${rows.length}</dd><dt>questions answered</dt></div>
-      </dl>
-      <button data-act="dashboard">${ui("See progress", "Pragati dekhein")}</button>
     </div>`;
 }
 
@@ -394,12 +400,12 @@ function practiceScreen() {
     ${q.passage ? `<div class="panel passage"><span class="label">Read this first <span lang="hi">Pehle ise padhein</span></span>${q.passage}</div>` : ""}
     <p class="question" id="question" tabindex="-1">${say(q)}</p>
     <div class="options" role="group" aria-labelledby="question">
-      ${q.options.map((o, i) => `<button class="option ${given && i === q.answer ? "is-right" : ""}" data-act="pick" data-i="${i}"
+      ${q.options.map((o, i) => `<button class="option ${given && i === q.answer ? "is-right" : given && i === given.choice ? "is-wrong" : ""}" data-act="pick" data-i="${i}"
         aria-pressed="${shown === i}" ${given ? "disabled" : ""}><span class="key">${i + 1}</span><span>${say(o)}</span></button>`).join("")}
     </div>
     ${given ? feedback(q, given) : ""}
     <div class="row spread actions">
-      <span class="muted note">Keys: 1 to 4 choose, Enter checks.</span>
+      <span class="muted note keys-hint">Keys: 1 to 4 choose, Enter checks.</span>
       ${given ? `<button class="primary" id="next" data-act="next">${last ? ui("See summary", "Summary dekhein") : ui("Next question", "Agla sawaal")}</button>`
         : `<button class="primary" id="check" data-act="check" ${set.picked === null ? "disabled" : ""}>${ui("Check answer", "Jawab jaanchein")}</button>`}
     </div>`;
@@ -469,7 +475,7 @@ function questionScreen() {
       ${list.map((x, i) => `<li><button data-act="go" data-i="${i}" class="${attempt.choice[x.id] != null ? "answered" : ""}" aria-current="${i === attempt.idx}"
         aria-label="Question ${i + 1}${attempt.choice[x.id] != null ? ", answered" : ""}">${i + 1}</button></li>`).join("")}
     </ol>
-    <p class="legend muted">Filled boxes are answered. Keys: 1 to 4 choose, arrows move. <span lang="hi">Bhare hue box = jawab diya.</span></p>
+    <p class="legend muted">Filled boxes are answered.<span class="keys-hint"> Keys: 1 to 4 choose, arrows move.</span> <span lang="hi">Bhare hue box = jawab diya.</span></p>
     ${q.passage ? `<div class="panel passage"><span class="label">Read this first <span lang="hi">Pehle ise padhein</span></span>${q.passage}</div>` : ""}
     <p class="question" id="question" tabindex="-1">${say(q)}</p>
     <div class="options" role="group" aria-labelledby="question">
@@ -619,15 +625,15 @@ function dashboardScreen() {
     <section><h3>By topic</h3>${topicTable(stats)}</section>
     <section><h3>Time per question</h3>${timeBlock(timed)}</section>` : `<p class="panel">Nothing saved yet. Finish a practice set or a baseline check and this page fills in.</p>`}
     <section>${historyBlock()}</section>
-    <section>
-      <h3>Your data</h3>
+    <details class="data">
+      <summary>Your data: download, restore or delete</summary>
       <p class="muted note">The CSV has one row per question answered (baseline and practice). The backup holds everything and can be restored here or in another browser.</p>
       <div class="row">
         ${rows.length ? `<button data-act="csv">Download answers (CSV)</button><button data-act="backup">Download backup (JSON)</button>` : ""}
         <button data-act="restore">Restore backup</button>
         ${rows.length ? `<button class="quiet" data-act="delete">Delete all saved data</button>` : ""}
       </div>
-    </section>`;
+    </details>`;
 }
 
 function advice(s) {
@@ -637,13 +643,16 @@ function advice(s) {
 }
 
 function topicTable(stats) {
-  const order = (list) => [...list.filter((s) => s.n >= ENOUGH).sort(byNeed), ...list.filter((s) => s.n && s.n < ENOUGH), ...list.filter((s) => !s.n)];
+  const order = (list) => allTopics ? [...list.filter((s) => s.n >= ENOUGH).sort(byNeed), ...list.filter((s) => s.n && s.n < ENOUGH), ...list.filter((s) => !s.n)]
+    : list.filter((s) => s.n >= ENOUGH).sort(byNeed);
+  const hidden = stats.filter((s) => s.n < ENOUGH).length;
+  const toggle = hidden ? `<p class="note"><button class="quiet" data-act="topics">${allTopics ? "Show only topics with enough answers" : `Show all topics (${hidden} still need ${ENOUGH}+ answers)`}</button></p>` : "";
   const rightOf = (list) => list.filter((r) => r.correct).length;
   return `
     <p class="muted note">Spread: the line runs from fastest to slowest answer, the box holds the middle half, the orange tick is the median, the dotted line is the ${SLOW} s baseline pace. Scale 0 to 3 min.</p>
-    <div class="table-scroll"><table>
+    ${stats.some((s) => s.n >= ENOUGH) || allTopics ? `<div class="table-scroll"><table class="stack">
       <thead><tr><th>Topic</th><th class="num">Answered</th><th class="num">Right</th><th class="num">Median</th><th>Spread of seconds</th><th class="num">Last 10 vs 10 before</th><th class="num">Level</th></tr></thead>
-      <tbody>${SECTIONS.map((sec) => `<tr class="group"><th colspan="7">${sec.en}</th></tr>
+      <tbody>${SECTIONS.filter((sec) => order(stats.filter((s) => s.section === sec.key)).length).map((sec) => `<tr class="group"><th colspan="7">${sec.en}</th></tr>
         ${order(stats.filter((s) => s.section === sec.key)).map((s) => `<tr>
           <td>${s.en}</td>
           <td class="num">${s.n}</td>
@@ -653,7 +662,7 @@ function topicTable(stats) {
           <td class="num">${s.n >= 15 ? `${rightOf(s.before)} of ${s.before.length} → ${rightOf(s.recent)} of 10` : `<span class="few">${s.n ? "too few yet" : "–"}</span>`}</td>
           <td class="num">${s.level}</td></tr>`).join("")}`).join("")}
       </tbody>
-    </table></div>`;
+    </table></div>` : `<p>No topic has ${ENOUGH} answers yet.</p>`}${toggle}`;
 }
 
 function spread(secs) {
@@ -692,7 +701,7 @@ function timeBlock(timed) {
         <p class="note muted">Most in: ${topTopics(fastWrong)}</p></div>
     </div>
     <h3 class="gap-top">Slowest answers</h3>
-    <div class="table-scroll"><table>
+    <div class="table-scroll"><table class="stack">
       <thead><tr><th>Question</th><th>Topic</th><th>Date</th><th class="num">Seconds</th><th>Result</th></tr></thead>
       <tbody>${slowest.map((r) => {
         const q = QUESTION.get(r.id);
@@ -741,7 +750,7 @@ function historyBlock() {
       <div class="bars" role="img" aria-label="${s.en}: ${recent.map((r) => r.sections[si].correct).join(", ")} right">
         ${recent.map((r) => `<div style="height:${pct(r.sections[si].correct, questionsIn(s.key).length)}"><span>${r.sections[si].correct}</span></div>`).join("")}
       </div></div>`).join("")}</div>
-    <div class="table-scroll gap-top"><table>
+    <div class="table-scroll gap-top"><table class="stack">
       <thead><tr><th>Date</th>${SECTIONS.map((s) => `<th class="num">${s.en}</th>`).join("")}<th class="num">Total</th><th></th></tr></thead>
       <tbody>${list.map((r, n) => ({ r, n })).reverse().map(({ r, n }) => `<tr><td class="mono">${dateText(r.date)}</td>
         ${r.sections.map((x) => `<td class="num">${x.correct}/${questionsIn(x.key).length} · ${clock(x.used)}</td>`).join("")}
@@ -863,6 +872,7 @@ document.addEventListener("click", (e) => {
       goTo("dashboard");
       break;
     case "view": viewing = i; goTo("results"); break;
+    case "topics": allTopics = !allTopics; render(); break;
     case "csv": download("practice-check-answers.csv", "text/csv", answersCsv()); break;
     case "backup":
       download("practice-check-backup.json", "application/json", JSON.stringify({ version: 2, history: loadHistory(), practice: loadPractice() }, null, 2));

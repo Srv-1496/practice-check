@@ -32,7 +32,7 @@ const write = (key, value) => {
 // Browser storage stays on one device, so every change is also sent to the owner's Google Sheet (an Apps Script
 // web app). It keeps her rows for the dashboard and a backup that the page loads on her other devices.
 // The key only stops random requests: anyone reading this file can see it.
-const SHEET_URL = "PASTE_WEB_APP_URL";
+const SHEET_URL = "https://script.google.com/macros/s/AKfycbx6-AE7_gD0-WqBJzdh9CJLtlEPOGvVoSTcgIFX_fL1hqZBqHwWFkU6eP1Yzy2juKF8/exec";
 const SHEET_KEY = "pc-7f3k-2026";
 const online = () => SHEET_URL.startsWith("https://");
 function learner() {

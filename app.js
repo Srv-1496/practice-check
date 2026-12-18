@@ -10,6 +10,8 @@ const ENOUGH = 5;  // fewer answers than this in a topic say nothing about it ye
 const SET_SIZE = 10;
 const ASSESS_PER_SECTION = 5; // the assessment takes 5 from each part
 const ASSESS_MINUTES = 15;
+const SPRINT_SIZE = 10;
+const SPRINT_SECONDS = 45; // her typical arithmetic answer took 152 s on 17 Dec; the topic targets are 45 to 75 s
 
 const BANK = [
   ...(typeof BANK_ARITHMETIC !== "undefined" ? BANK_ARITHMETIC : []),
@@ -37,12 +39,8 @@ const write = (key, value) => {
 const SHEET_URL = "https://script.google.com/macros/s/AKfycbx6-AE7_gD0-WqBJzdh9CJLtlEPOGvVoSTcgIFX_fL1hqZBqHwWFkU6eP1Yzy2juKF8/exec";
 const SHEET_KEY = "pc-7f3k-2026";
 const online = () => SHEET_URL.startsWith("https://");
-function learner() {
-  let name = localStorage.getItem("aptitude.name");
-  while (!name) name = (prompt("Your first name (type it the same way on every device):") || "").trim().toLowerCase();
-  localStorage.setItem("aptitude.name", name);
-  return name;
-}
+// Shruti is the only learner, so every device saves under her name and nothing asks for one.
+const learner = () => "shruti";
 // Sending before the Sheet's copy is merged in would overwrite her other devices' answers, so wait for it.
 let synced = false;
 function copyToDisk() {
@@ -129,8 +127,6 @@ function ask(message, yes, no, onYes) {
 }
 
 function render() {
-  const who = document.getElementById("who");
-  if (who && online()) who.innerHTML = `as <b>${(localStorage.getItem("aptitude.name") || "").replace(/[<>&"]/g, "")}</b> · <button class="quiet" data-act="rename">Not you?</button>`;
   paceMark = set && !set.done ? Math.floor(elapsed() / 30) : 0;
   document.querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.lang === lang));
   document.body.dataset.lang = lang;
@@ -682,17 +678,49 @@ function startAssessment() {
 // Time is up: the picked answer counts, and questions not reached are saved as not answered.
 function timeUp() {
   if (set.picked !== null) check(true);
-  const now = new Date().toISOString();
-  const missed = set.ids.filter((id) => !set.answers[id]);
-  missed.forEach((id) => { set.answers[id] = { choice: null, seconds: 0 }; });
-  write(KEY_PRACTICE, [...loadPractice(), ...missed.map((id) => {
-    const q = QUESTION.get(id);
-    return { date: now, set: set.id, id, section: q.section, topic: q.topic, level: q.level, choice: null, correct: false, seconds: 0 };
-  })]);
+  saveMissed(set.ids.filter((id) => !set.answers[id]), 0);
   set.done = true;
   saveSet();
   render();
   scrollTo(0, 0);
+}
+
+// Not answered in time: saved as not answered, so it counts against the score and comes back as a fix-it stop.
+function saveMissed(ids, seconds) {
+  const now = new Date().toISOString();
+  ids.forEach((id) => { set.answers[id] = { choice: null, seconds }; });
+  write(KEY_PRACTICE, [...loadPractice(), ...ids.map((id) => {
+    const q = QUESTION.get(id);
+    return { date: now, set: set.id, id, section: q.section, topic: q.topic, level: q.level, choice: null, correct: false, seconds };
+  })]);
+}
+
+// Speed sprint: quick arithmetic, level 1 and 2 only, so the clock trains speed rather than hard working.
+// Not seen first, then ones she got different or took longer than the sprint clock on.
+function buildSprint() {
+  const last = new Map(loadPractice().map((a) => [a.id, a]));
+  const rank = (q) => {
+    const a = last.get(q.id);
+    return (!a ? 0 : !a.correct || a.seconds > SPRINT_SECONDS ? 1 : 2) * 10 + q.level + Math.random();
+  };
+  return BANK.filter((q) => q.section === "arithmetic" && q.level <= 2).map((q) => [rank(q), q.id])
+    .sort((a, b) => a[0] - b[0]).slice(0, SPRINT_SIZE).map(([, id]) => id);
+}
+
+function startSprint(ids = buildSprint()) {
+  set = { id: `sprint-${new Date().toISOString()}`, focus: "sprint", mode: "sprint", reveal: "end", ids, idx: 0, answers: {}, picked: null,
+    spent: 0, shownAt: Date.now(), done: false, repairs: [] };
+  saveSet();
+  render();
+  scrollTo(0, 0);
+  document.getElementById("question").focus();
+}
+
+// The sprint clock ran out on this question: a picked answer counts, otherwise it is saved as not answered.
+function sprintTimeUp() {
+  if (set.picked !== null) check(true);
+  else saveMissed([set.ids[set.idx]], SPRINT_SECONDS);
+  nextQuestion();
 }
 
 // Every finished assessment, oldest first, with its score per part.
@@ -789,6 +817,9 @@ document.addEventListener("visibilitychange", () => {
 
 // ---------- Screens: home ----------
 
+// Percent as a fraction: multiplying by 3/5 is quicker than working out 60%.
+const SHORTCUTS = [["10%", "1/10"], ["12½%", "1/8"], ["20%", "1/5"], ["25%", "1/4"], ["33⅓%", "1/3"], ["40%", "2/5"], ["50%", "1/2"], ["60%", "3/5"], ["66⅔%", "2/3"], ["75%", "3/4"]];
+
 function focusOptions(focus) {
   const option = (value, label, ok = true) =>
     `<option value="${value}" ${value === focus ? "selected" : ""} ${ok ? "" : "disabled"}>${label}</option>`;
@@ -809,6 +840,7 @@ function homeScreen() {
   const focus = localStorage.getItem("aptitude.focus") || "suggested";
   const next = suggestedTopics().map((k) => TOPIC[k]);
   const line = next[0]?.section || "arithmetic";
+  const sprints = sprintScores();
   return `
     <h2>What would you like to do today?<span class="hi" lang="hi">Aaj kya karna chahengi?</span></h2>
     ${weekLine(rows)}
@@ -838,12 +870,21 @@ function homeScreen() {
         ${last ? `<p class="last-check"><span class="num">${rightIn(last)}<small>/${QUESTIONS.length}</small></span> last time, ${dateText(last.date)}</p>` : ""}
         <div><button data-act="begin">${ui("Start baseline check", "Shuru karein")}</button></div></details>
       </div>
+      <div class="panel choice sprint">
+        <h3>${ui("Speed sprint", "Tez raftaar")}</h3>
+        <p class="muted">${SPRINT_SIZE} quick arithmetic questions, ${SPRINT_SECONDS} seconds each. When the clock runs out, the next one comes. Answers at the end.
+          <span class="hi" lang="hi">${SPRINT_SIZE} tez sawaal, har ek ke liye ${SPRINT_SECONDS} second. Time khatam hote hi agla sawaal. Jawab aakhir mein.</span></p>
+        <p class="note muted">Know these by heart <span lang="hi">Yaad rakhein</span></p>
+        <p class="shortcuts">${SHORTCUTS.map(([p, f]) => `<span><b>${p}</b> = ${f}</span>`).join("")}</p>
+        ${sprints.length ? `<p class="last-check"><span class="num">${Math.max(...sprints)}<small>/${SPRINT_SIZE}</small></span> best of ${sprints.length} sprint${sprints.length === 1 ? "" : "s"}</p>` : ""}
+        <div class="push"><button class="primary start" data-act="sprint">${ui("Start sprint", "Shuru karein")}</button></div>
+      </div>
     </div>
     ${fixItRow()}
     <section>${characterCard(false)}</section>
     <section>${journeyBlock()}</section>
-    <p class="lead after">A short set most days helps more than a long one once a week. Nothing here is timed unless you choose the baseline check.
-      <span class="hi" lang="hi">Roz ka chhota set, hafte mein ek lambe set se zyada madad karta hai. Baseline check ke alawa yahan koi countdown nahi hai.</span></p>
+    <p class="lead after">A short set most days helps more than a long one once a week. Practice has no countdown; the sprint, the assessment and the baseline check do.
+      <span class="hi" lang="hi">Roz ka chhota set, hafte mein ek lambe set se zyada madad karta hai. Practice mein countdown nahi hai; sprint, jaanch aur baseline mein hai.</span></p>
     <section>
       <div class="row spread"><h3>${ui("Your skills", "Aapke skills")}</h3>
         <button class="quiet" data-act="dashboard">${ui("Full progress", "Poori pragati")}</button></div>
@@ -943,19 +984,23 @@ function practiceScreen() {
   const shown = given ? given.choice : set.picked;
   const total = set.adaptive ? SET_SIZE : set.ids.length;
   const last = set.idx === total - 1;
+  const sprint = set.mode === "sprint";
+  const left = sprint ? Math.max(0, SPRINT_SECONDS - (given ? given.seconds : elapsed())) : 0;
   return `<div class="ride" style="--line: var(--l-${q.section || TOPIC[q.topic].section}); --on-line: var(--on-${q.section || TOPIC[q.topic].section})">
     <div class="testbar">
-      <div class="where"><b>${set.mode === "assess" ? ui("Assessment", "Jaanch") : ui("Practice", "Abhyaas")}</b>
+      <div class="where"><b>${set.mode === "assess" ? ui("Assessment", "Jaanch") : sprint ? ui("Speed sprint", "Tez raftaar") : ui("Practice", "Abhyaas")}</b>
         <span class="muted note">Question ${set.idx + 1} of ${total} · ${set.adaptive ? "adaptive · " : ""}${set.mode === "assess" ? `${SECTIONS.find((x) => x.key === q.section).en} · ` : ""}${plain(TOPIC[q.topic])}${set.mode === "assess" ? "" : ` · level ${q.level}`}</span></div>
       <div class="row">
-        ${set.endsAt ? `<span class="watch" id="countdown" role="timer" aria-label="Time left">${clock(Math.max(0, Math.ceil((set.endsAt - Date.now()) / 1000)))}</span>`
+        ${sprint ? `<span class="watch ${left <= 10 ? "last-minute" : ""}" id="countdown" role="timer" aria-label="Seconds left for this question">${clock(Math.ceil(left))}</span>`
+        : set.endsAt ? `<span class="watch" id="countdown" role="timer" aria-label="Time left">${clock(Math.max(0, Math.ceil((set.endsAt - Date.now()) / 1000)))}</span>`
         : ""}
-        <span class="watch pace ${(given ? given.seconds : elapsed()) > paceOf(q.topic) ? "over" : ""}" id="watch" role="timer" data-pace="${paceOf(q.topic)}"
-          aria-label="Time on this question, target ${paceOf(q.topic)} seconds" ${hideWatch ? "hidden" : ""}>${clock(given ? given.seconds : elapsed())}<small> / ${clock(paceOf(q.topic))}</small></span>
-        ${set.endsAt ? "" : `<button class="quiet" data-act="watch">${hideWatch ? "Show time" : "Hide time"}</button>`}
+        ${sprint ? "" : `<span class="watch pace ${(given ? given.seconds : elapsed()) > paceOf(q.topic) ? "over" : ""}" id="watch" role="timer" data-pace="${paceOf(q.topic)}"
+          aria-label="Time on this question, target ${paceOf(q.topic)} seconds" ${hideWatch ? "hidden" : ""}>${clock(given ? given.seconds : elapsed())}<small> / ${clock(paceOf(q.topic))}</small></span>`}
+        ${set.endsAt || sprint ? "" : `<button class="quiet" data-act="watch">${hideWatch ? "Show time" : "Hide time"}</button>`}
       </div>
     </div>
     <ol class="steps" aria-hidden="true">${Array.from({ length: total }, (_, i) => `<li class="${set.answers[set.ids[i]] ? "done" : i === set.idx ? "now" : ""}"></li>`).join("")}</ol>
+    ${sprint ? `<div class="meter drain" aria-hidden="true"><i id="drain" style="width:${(left / SPRINT_SECONDS) * 100}%"></i></div>` : ""}
     ${q.passage ? `<div class="panel passage"><span class="label">Read this first <span lang="hi">Pehle ise padhein</span></span>${q.passage}</div>` : ""}
     <p class="question" id="question" tabindex="-1">${say(q)}</p>
     <div class="options" role="group" aria-labelledby="question">
@@ -985,7 +1030,8 @@ function summaryScreen() {
   const right = items.filter((x) => x.given.choice === x.q.answer).length;
   const secs = items.map((x) => x.given.seconds);
   return `
-    <h2>${set.mode === "assess" ? "Assessment finished" : "Set finished"}<span class="hi" lang="hi">${set.mode === "assess" ? "Jaanch poori hui" : "Set poora hua"}</span></h2>
+    <h2>${set.mode === "assess" ? "Assessment finished" : set.mode === "sprint" ? "Sprint finished" : "Set finished"}<span class="hi" lang="hi">${set.mode === "assess" ? "Jaanch poori hui" : set.mode === "sprint" ? "Sprint poora hua" : "Set poora hua"}</span></h2>
+    ${set.mode === "sprint" ? sprintResult(items, right) : ""}
     ${set.mode === "assess" ? `<div class="part-scores">${SECTIONS.map((sec) => {
       const mine = items.filter((x) => x.q.section === sec.key);
       const r = mine.filter((x) => x.given.choice === x.q.answer).length;
@@ -999,7 +1045,7 @@ function summaryScreen() {
       <div><dd>${Math.round(median(secs))} s</dd><dt>median per question</dt></div>
     </dl></div>
     <div class="row gap-top">
-      <button class="primary" data-act="practice-again">${ui("Another set", "Ek aur set")}</button>
+      <button class="primary" data-act="practice-again">${set.mode === "sprint" ? ui("Another sprint", "Ek aur sprint") : ui("Another set", "Ek aur set")}</button>
       <button data-act="dashboard">${ui("See progress", "Pragati dekhein")}</button>
       <button class="quiet" data-act="home">Home</button>
     </div>
@@ -1012,6 +1058,17 @@ function summaryScreen() {
 }
 
 // One question at the end of a set: what she chose, the right answer if hers was different, and the working.
+function sprintResult(items, right) {
+  const scores = sprintScores();
+  const best = Math.max(...scores);
+  const outOfTime = items.filter((x) => x.given.choice === null).length;
+  return `<div class="panel sprint-result">
+    <p><span class="num">${right}/${items.length}</span> right inside ${SPRINT_SECONDS} s each${outOfTime ? ` · ${outOfTime} ran out of time` : ""}</p>
+    <p class="note">${scores.length > 1 && right >= best ? "Your best sprint so far." : scores.length > 1 ? `Best so far: ${best}/${SPRINT_SIZE}.` : "Your first sprint. Beat this score next time."}
+      <span class="hi" lang="hi">${scores.length > 1 && right >= best ? "Ab tak ka sabse accha sprint." : "Agli baar is score ko peeche chhodein."}</span></p>
+  </div>`;
+}
+
 function answerCard(q, given, n, showPassage) {
   const right = given.choice === q.answer;
   const answered = given.choice !== null && given.choice !== undefined;
@@ -1175,6 +1232,16 @@ function tick() {
       countdown.classList.toggle("last-minute", left <= 60);
     }
   }
+  if (set?.mode === "sprint" && !set.done && !set.answers[set.ids[set.idx]]) {
+    const left = SPRINT_SECONDS - elapsed();
+    if (left <= 0) return sprintTimeUp();
+    const countdown = document.getElementById("countdown");
+    if (!countdown) return;
+    countdown.textContent = clock(Math.ceil(left));
+    countdown.classList.toggle("last-minute", left <= 10);
+    document.getElementById("drain").style.width = `${(left / SPRINT_SECONDS) * 100}%`;
+    return;
+  }
   if (set && !set.done && !set.answers[set.ids[set.idx]]) {
     const watch = document.getElementById("watch");
     if (!watch) return;
@@ -1237,6 +1304,7 @@ function pastSets() {
   for (const a of loadPractice()) (sets[a.set] ||= []).push(a);
   return Object.entries(sets).map(([id, list]) => ({
     id, list, date: list[0].date, assess: id.startsWith("assess-"),
+    kind: id.startsWith("assess-") ? "Assessment" : id.startsWith("sprint-") ? "Speed sprint" : "Practice",
     right: list.filter((a) => a.correct).length, secs: list.map((a) => a.seconds),
   })).sort((a, b) => b.date.localeCompare(a.date));
 }
@@ -1245,7 +1313,7 @@ function pastSetsBlock() {
   const sets = pastSets();
   if (!sets.length) return `<p class="muted">Finished sets appear here, ready to review or solve again.</p>`;
   return `<ul class="past">${sets.map((x) => `<li>
-    <span class="past-when"><b>${x.assess ? "Assessment" : "Practice"}</b><span class="note muted">${dateText(x.date)}</span></span>
+    <span class="past-when"><b>${x.kind}</b><span class="note muted">${dateText(x.date)}</span></span>
     <span class="past-score"><b class="num">${x.right}/${x.list.length}</b> right</span>
     <span class="note muted">${[...new Set(x.list.map((a) => TOPIC[a.topic]?.en))].slice(0, 3).join(", ")}</span>
     <span class="row"><button data-act="review" data-set="${x.id}">Review</button><button class="primary" data-act="redo" data-set="${x.id}">Solve again</button></span>
@@ -1253,11 +1321,13 @@ function pastSetsBlock() {
 }
 
 // A past set with her answers from that time, each question with the right answer and the working.
+const sprintScores = () => pastSets().filter((x) => x.id.startsWith("sprint-")).map((x) => x.right);
+
 function reviewScreen(id) {
   const x = pastSets().find((p) => p.id === id);
   if (!x) return `<p class="panel">That set is no longer saved.</p>`;
   const items = x.list.filter((a) => QUESTION.get(a.id)).map((a) => ({ q: QUESTION.get(a.id), given: { choice: a.choice, seconds: a.seconds } }));
-  return `<h2>${x.assess ? "Assessment" : "Practice set"} · ${dateText(x.date)}<span class="hi" lang="hi">Pichhla set</span></h2>
+  return `<h2>${x.kind} · ${dateText(x.date)}<span class="hi" lang="hi">Pichhla set</span></h2>
     <div class="row gap-top"><button class="primary" data-act="redo" data-set="${x.id}">${ui("Solve these again", "Dobara karein")}</button>
       <button data-act="dashboard">${ui("Back to dashboard", "Wapas")}</button></div>
     <section class="gap-top">
@@ -1272,6 +1342,7 @@ function redoSet(id) {
   const old = pastSets().find((p) => p.id === id);
   if (!old) return;
   const ids = old.list.map((a) => a.id).filter((q) => QUESTION.has(q));
+  if (id.startsWith("sprint-")) return startSprint(ids);
   set = { id: new Date().toISOString(), focus: "suggested", reveal, ids, idx: 0, answers: {}, picked: null, spent: 0, shownAt: Date.now(),
     done: false, repairs: ids.filter((q) => fixIt().open.includes(q)), redo: true };
   saveSet();
@@ -1568,7 +1639,8 @@ document.addEventListener("click", (e) => {
       render();
       break;
     case "practice": startPractice(document.getElementById("focus").value); break;
-    case "practice-again": set.mode === "assess" ? startAssessment() : startPractice(set.focus); break;
+    case "practice-again": set.mode === "assess" ? startAssessment() : set.mode === "sprint" ? startSprint() : startPractice(set.focus); break;
+    case "sprint": startSprint(); break;
     case "repair": startPractice("repair"); break;
     case "assess": startAssessment(); break;
     case "looks": showLooks = !showLooks; render(); if (showLooks) document.querySelector(".looks")?.scrollIntoView({ behavior: "smooth", block: "start" }); break;
@@ -1632,15 +1704,6 @@ document.addEventListener("click", (e) => {
     case "view": viewing = i; goTo("results"); break;
     case "review": dropSet(); reviewing = b.dataset.set; goTo("review"); break;
     case "redo": dropSet(); redoSet(b.dataset.set); break;
-    case "rename":
-      // This browser's answers belong to the current name, so switching starts clean; they stay saved in the Sheet under the old name.
-      ask(`Switch to a different name? This browser's copy is cleared. Everything already saved stays in the sheet under <b>${localStorage.getItem("aptitude.name")}</b>.
-        <span class="hi" lang="hi">Naam badalne par is browser ka data hat jaayega, sheet mein purane naam se save rahega.</span>`,
-        ui("Yes, switch", "Haan"), ui("Keep this name", "Rehne dein"), () => {
-          Object.keys(localStorage).filter((k) => k.startsWith("aptitude.")).forEach((k) => localStorage.removeItem(k));
-          location.reload();
-        });
-      break;
     case "topics": allTopics = !allTopics; render(); break;
     case "csv": download("practice-check-answers.csv", "text/csv", answersCsv()); break;
     case "backup":

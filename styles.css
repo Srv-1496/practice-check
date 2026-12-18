@@ -126,6 +126,12 @@ h2 + .week { margin-top: 1.25rem; }
 .choices { display: grid; grid-template-columns: 1.4fr 1fr; gap: 1.1rem; align-items: stretch; }
 .choice { display: flex; flex-direction: column; gap: .75rem; }
 .choice h3 { margin: 0; }
+.choice.sprint { grid-column: 1 / -1; }
+.shortcuts { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0; }
+.shortcuts span { font-size: .85rem; padding: .2rem .6rem; border-radius: 999px; background: rgb(255 255 255 / .6); font-variant-numeric: tabular-nums; }
+.meter.drain { margin-bottom: 1rem; }
+.meter.drain i { background: var(--coral); transition: width .5s linear; }
+.sprint-result .num { font-size: 2rem; font-weight: 600; }
 /* The next-stop card carries a soft wash of its line's colour, like the reference's blurred photo tiles. */
 .choice.main { background: radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--line) 30%, transparent) 0%, transparent 60%), var(--glass); }
 .next-stop { display: flex; flex-wrap: wrap; gap: .3rem .9rem; margin: 0; font-size: 1.55rem; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; }
